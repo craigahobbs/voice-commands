@@ -1,6 +1,7 @@
 // Run the demo page in headless Chrome with a WAV file as the microphone, and print the page's voice log. With
-// --expect, it fails unless the utterances' results are the expected command IDs, in order ("-" for no action).
-// usage: node test/browserTest.mjs <page URL> <microphone.wav> <seconds> [--expect=balance,signIn,-,...]
+// --expect, it fails unless the utterances' results are the expected command IDs, in order ("-" for no action, and
+// ":name=value" for each slot value).
+// usage: node test/browserTest.mjs <page URL> <microphone.wav> <seconds> [--expect=balance,signIn,-,transfer:amount=75,...]
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -50,6 +51,13 @@ try {
     });
     await send('Runtime.enable');
     await send('Page.enable');
+
+    // GEOLOCATION="latitude,longitude" - grant the page that location
+    if (process.env.GEOLOCATION) {
+        const [latitude, longitude] = process.env.GEOLOCATION.split(',').map(Number);
+        await send('Browser.grantPermissions', {'origin': new URL(url).origin, 'permissions': ['geolocation']});
+        await send('Emulation.setGeolocationOverride', {latitude, longitude, 'accuracy': 100});
+    }
     await send('Page.navigate', {url});
     const start = Date.now();
     let printed = 0;
@@ -61,8 +69,8 @@ try {
             console.log(`${((Date.now() - start) / 1000).toFixed(1).padStart(5)} s ${JSON.stringify(entry)}`);
             if (entry.event === 'choices') {
                 results.push(entry.acted ? entry.top : '-');
-            } else if (entry.event === 'choice' && entry.source === 'text') {
-                results[results.length - 1] = entry.id;
+            } else if (entry.event === 'choice') {
+                results[results.length - 1] = entry.id + Object.entries(entry.values ?? {}).map(([name, value]) => `:${name}=${value}`).join('');
             } else if (entry.event === 'transcript') {
                 transcripts++;
             }

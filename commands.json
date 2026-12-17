@@ -1,29 +1,201 @@
 {
-    "prefixes": ["please", "(can | could) you [please]", "now"],
-    "suffixes": ["please", "now", "for me"],
+    "site": "Demo Bank - a fictional personal banking site. Its visitors are bank customers at their computers: checking how much money they have, looking over recent activity, and moving money between accounts. Pages: home, sign in, account balance, transactions (a list with filters), transfer money (checking to savings), settings, and help (the voice commands).",
+    "words": {
+        "show": "(show [me] | pull up | bring up | see | check | view | give me | open)",
+        "go": "(go [back] to | take me [back] to | bring me to | back to | return to | switch to)",
+        "dep": "(deposits | money coming in | money that came in | income | credits | paychecks)",
+        "wd": "(withdrawals | spending | purchases | expenses | charges | debits | money going out)",
+        "amount": "({amount:1-10000} [dollars | bucks] | ${amount:1-10000})",
+        "savings": "[to [my] savings [account] | (into | in) [my] savings | from checking [to [my] savings]]",
+        "voice": "(voice | voice commands | voice control | the voice commands | the microphone | the mic | microphone | mic | listening)"
+    },
+    "prefixes": ["please", "(can | could) you [please]", "I (want | need | would like) to", "I'd like to", "let me", "can I", "okay"],
+    "suffixes": ["please", "for me", "thanks", "thank you"],
+    "lists": {
+        "payee": {"Savings": "[my] savings [account]", "Mom": "[my] (mom | mum | mother)", "Dad": "[my] (dad | father)",
+            "Alex": "Alex", "Landlord": "[the | my] landlord"}
+    },
     "commands": [
-        {"id": "home", "phrases": ["go [back] home", "go [back] to the (home | start) page", "home page", "start over"]},
-        {"id": "balance", "phrases": [
-            "show [me] my [account] balance", "(what's | what is) my [account] balance", "check my balance",
-            "how much money do I have", "[my] account balance", "how much is in my account"
+        {"id": "home", "description": "go to the home page", "examples": ["go home"], "phrases": [
+            "[<go>] [the] (home [page | screen] | homepage)",
+            "[<go> | show [me] | open] [the] (main | start | front) page",
+            "[<go>] [the] main (menu | screen)",
+            "[go | take me | bring me | head] [back] home [now]",
+            "<go> the (start | beginning)",
+            "return home",
+            "start over"
         ]},
-        {"id": "transactions", "phrases": [
-            "show [me] my [recent] transactions", "[show] [my] transaction history", "what did I spend money on",
-            "show [me] my statement"
+        {"id": "balance", "description": "show the account balances", "examples": ["show my balance", "how much money do I have"], "phrases": [
+            "[<show>] [my] [account] (balance | balances)",
+            "[<show>] [my] (checking | savings) [account] balance",
+            "[<show>] my current balance",
+            "<go> [my] [account] balance",
+            "[<go>] [the] balance page",
+            "(check | show [me]) the [account] (balance | balances)",
+            "(what's | what is) my [current | account | checking | savings] balance",
+            "what are my [account] balances",
+            "(what's | what is) the balance",
+            "how much [money] do I have [left] [in (my (account | accounts | checking | savings) | checking | savings | the bank)]",
+            "how much [money | cash] have I got [in [my] (account | accounts | checking | savings)]",
+            "how much [money] is in [my] (account | accounts | checking [account] | savings [account] | bank account)",
+            "(what's | what is) in my (account | accounts | checking [account] | savings [account])",
+            "what do I have in [my] (account | accounts | checking | savings)",
+            "[<show>] my (account | accounts)",
+            "(see | check | show me) how much [money] I have [left]",
+            "[show [me]] [my] (account summary | account overview)",
+            "(do I have | have I got) (any | enough) money"
+        ]},
+        {"id": "transactions", "description": "show the transaction list", "examples": ["show my transactions"], "phrases": [
+            "[<show>] [my | the] [recent | latest] (transactions | activity)",
+            "[<show>] [my] (transaction history | transaction list | account activity | history | [bank] statement | statements)",
+            "[<show>] the (transaction history | transaction list)",
+            "<go> [my] (transactions | activity | history)",
+            "[<go>] [the] (transactions | activity) page",
+            "list [my | the] [recent] transactions",
+            "what are my [recent | latest | last] transactions",
+            "what have I bought [lately | recently]",
+            "what did I buy (lately | recently)",
+            "where (did | does) [all] my money go",
+            "(where's | where is) my money going"
         ], "commands": [
-            {"id": "deposits", "phrases": ["show [me] [only] [the] deposits", "only [the] deposits", "[show] money coming in"]},
-            {"id": "withdrawals", "phrases": [
-                "show [me] [only] [the] withdrawals", "only [the] withdrawals", "[show] money going out", "show [me] [my] spending"
+            {"id": "deposits", "description": "on the transactions page, show only deposits", "examples": ["show only deposits"], "phrases": [
+                "[[just | only] show [me] | just | only] [the | my] <dep>",
+                "show [me] (only | just) [the] <dep>",
+                "filter [by] [the] (deposits | income)",
+                "[show [me]] [the | my] (deposits | income) only",
+                "deposit",
+                "what (deposits | money) (did I get | came in | have I received)",
+                "hide [the | my] (withdrawals | spending | purchases)"
             ]},
-            {"id": "allTransactions", "phrases": ["show [me] all [the] transactions", "show everything", "clear the filter"]}
+            {"id": "withdrawals", "description": "on the transactions page, show only withdrawals (spending)", "examples": ["show only withdrawals"], "phrases": [
+                "[[just | only] show [me] | just | only] [the | my] <wd>",
+                "show [me] (only | just) [the] <wd>",
+                "filter [by] [the] (withdrawals | spending | purchases | expenses)",
+                "[show [me]] [the | my] (withdrawals | spending | purchases | expenses | debits) only",
+                "withdrawal",
+                "(show [me] | see) what I (spent [money] on | spent | bought)",
+                "what did I (spend [money] on | spend | buy)",
+                "where did I spend [my] money",
+                "how much (did I spend | have I spent)",
+                "hide [the | my] (deposits | income)"
+            ]},
+            {"id": "allTransactions", "description": "on the transactions page, clear the filter", "examples": ["show all transactions"], "phrases": [
+                "[show [me]] all [of] [my | the] [transactions] [again]",
+                "[show [me]] (everything | all of them | all of it | both) [again]",
+                "show [me] [the] (deposits and withdrawals | withdrawals and deposits)",
+                "[show [me]] the (full | whole | complete) list",
+                "(clear | remove | reset | turn off | undo | take off) [the | my | all] (filter | filters)",
+                "no (filter | filters)",
+                "unfilter",
+                "[go | switch] back to all [transactions]"
+            ]}
         ]},
-        {"id": "transfer", "phrases": ["(transfer | move | send) [some] money", "make a transfer", "transfer"], "commands": [
-            {"id": "cancelTransfer", "phrases": ["cancel [the transfer]", "never mind"]}
+        {"id": "transfer", "description": "open the transfer form, from checking to savings or a payee, optionally with an amount in dollars", "examples": ["transfer money", "transfer {amount:1-10000} dollars", "transfer {amount:1-10000} dollars to {payee}"], "phrases": [
+            "(transfer | move | send | put | save | deposit) <amount> <savings>",
+            "transfer [money | funds | some money] <savings>",
+            "(move | send | put) [some] money <savings>",
+            "move [some] funds",
+            "(make | start | do) a [new] transfer",
+            "new transfer",
+            "(<go> | open) [the] (transfer | transfers) [page | form]",
+            "transfer (page | form)",
+            "transfers",
+            "(transfer | move | send | give | pay) <amount> to {payee}",
+            "(send | pay | give) {payee} <amount>",
+            "(transfer | move | send) [some] money to {payee}",
+            "pay {payee}"
+        ], "commands": [
+            {"id": "cancelTransfer", "description": "on the transfer page, cancel the transfer", "examples": ["cancel the transfer"], "phrases": [
+                "[no | oh] cancel [the | this | my] [transfer | transaction]",
+                "cancel (that | it)",
+                "(stop | abort) [the | this] transfer",
+                "abort",
+                "(don't | do not) (transfer [anything | money] | do the transfer | do it | make the transfer)",
+                "(never mind | nevermind | forget it | forget that | scratch that) [cancel [it | that | the transfer]]",
+                "never mind the transfer",
+                "[just] go back",
+                "(I've | I have | I) changed my mind",
+                "I (don't | do not) want to (transfer [anything | money] | do this | make a transfer)"
+            ]}
         ]},
-        {"id": "settings", "phrases": ["(open | go to | show [me]) [the] settings", "settings", "change my settings"]},
-        {"id": "help", "phrases": ["help", "what can I say", "what can you do", "show [me] the commands"]},
-        {"id": "signIn", "phrases": ["(sign | log) [me] in"]},
-        {"id": "signOut", "phrases": ["(sign | log) [me] out", "logout"]},
-        {"id": "stopListening", "phrases": ["stop listening", "turn off voice [commands]"]}
+        {"id": "settings", "description": "open the settings", "examples": ["open settings"], "phrases": [
+            "[<show>] [my | the] (settings | preferences | account settings | notification settings)",
+            "<go> [my | the] (settings | preferences)",
+            "<go> the settings page",
+            "<go> my account settings",
+            "[<show>] [the] settings page",
+            "(change | update | manage | edit) [my] [account | notification] settings",
+            "(change | update | edit) [my] preferences",
+            "(change | update | manage | edit) [my] (notifications | alerts | profile)",
+            "[<show>] my profile",
+            "(set up | turn on | turn off) [text] alerts",
+            "where are [my | the] settings",
+            "(go | switch to | turn on | sign up for) paperless [statements]"
+        ]},
+        {"id": "help", "description": "show what you can say", "examples": ["help", "what can I say"], "phrases": [
+            "help [me] [out]",
+            "I need [some] help",
+            "[<show>] [the] help [page]",
+            "get help",
+            "what (can | should | do) I (say | do | ask) [here | now]",
+            "what can you do",
+            "what are [the] [voice] commands",
+            "what commands (are there | can I use | do you know)",
+            "[<show>] [the] [voice] commands",
+            "list [the | all] [voice] commands",
+            "tell me what (I can | to) say",
+            "how does this work",
+            "how do I use this",
+            "I'm (lost | confused | stuck)",
+            "I don't know what to (say | do)",
+            "what are my options"
+        ]},
+        {"id": "signIn", "description": "sign in", "examples": ["sign in"], "phrases": [
+            "(sign | log) [me] (in | on | into | in to) [my account]",
+            "login",
+            "signin"
+        ]},
+        {"id": "signOut", "description": "sign out", "examples": ["sign out"], "phrases": [
+            "(sign | log) [me] (out | off) [of my account] [now]",
+            "logout",
+            "I'm (done | finished) (sign | log) me (out | off)",
+            "end [my | the] session"
+        ]},
+        {"id": "stopListening", "description": "turn voice commands off", "examples": ["stop listening"], "phrases": [
+            "[you can] (stop | quit) listening [to me] [now | for now]",
+            "(turn | switch) off <voice>",
+            "(turn | switch) <voice> off",
+            "(voice | voice commands | mic | microphone) off",
+            "mute [the] [microphone | mic]",
+            "go to sleep",
+            "(don't | do not) listen [to me] [anymore]",
+            "pause (listening | voice [commands])",
+            "(disable | stop | end) [the] (voice commands | voice control | voice | microphone | mic)"
+        ]},
+        {"id": "weather", "description": "say the weather where you are, from a weather service", "examples": ["what's the weather"], "phrases": [
+            "[the] weather [report | forecast] [today | for today | right now | now | outside]",
+            "(what's | what is | how's | how is) the weather [like] [today | outside | right now | now]",
+            "(what's | what is) the (forecast | temperature) [today | for today | outside | right now]",
+            "(<show> | give me | tell me | read me) [the] weather [report | forecast]",
+            "(what's | what is) it like outside",
+            "how (hot | cold | warm) is it [outside] [today]",
+            "(is it | will it) (rain | snow) today",
+            "is it (raining | snowing | cold | hot | warm) [outside]",
+            "do I need (an umbrella | a jacket | a coat) [today]",
+            "(what's | what is) the weather going to be [like] [today]"
+        ]},
+        {"id": "introOff", "description": "turn off the voice assistant's introduction when voice turns on", "examples": ["turn off the introduction"], "phrases": [
+            "(turn off | disable | stop | skip | mute) [the | your] (introduction | intro | greeting)",
+            "(don't | do not) (introduce yourself | greet me | say hello | say hi) [anymore | next time]",
+            "stop (introducing yourself | greeting me | saying hello)",
+            "no [more] (introduction | introductions | intro | greeting)",
+            "I don't need [the | an | your] (introduction | intro | greeting) [anymore]"
+        ]},
+        {"id": "introOn", "description": "turn on the voice assistant's introduction when voice turns on", "examples": ["turn on the introduction"], "phrases": [
+            "(turn on | enable | bring back | restore) [the | your] (introduction | intro | greeting)",
+            "(introduce yourself | greet me | say hello) (when you start | when voice turns on | next time)",
+            "(start | go back to) (introducing yourself | greeting me)",
+            "I (want | like) the (introduction | intro | greeting)"
+        ]}
     ]
 }

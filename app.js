@@ -7,7 +7,10 @@ import {speak} from 'picovox';
 
 const params = new URLSearchParams(location.search);
 const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6)});
-const state = {'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': 100};
+const state = {
+    'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': 100, 'payee': 'Savings',
+    'intro': localStorage.getItem('voiceIntro') !== 'off', 'weather': null
+};
 const log = [];
 globalThis.voiceLog = log;
 
@@ -49,13 +52,22 @@ const pages = {
     },
     'transfer': () => `
         <h1>Transfer money</h1>
-        <div class="card">From <strong>Checking</strong> to <strong>Savings</strong>: <strong>${money(state.amount)}</strong></div>
-        <p>This demo doesn't move money. Say an amount - <em>"transfer 50 dollars"</em> - or <em>"cancel"</em> to leave.</p>
+        <div class="card">From <strong>Checking</strong> to <strong>${state.payee}</strong>: <strong>${money(state.amount)}</strong></div>
+        <p>This demo doesn't move money. Say an amount and who to - <em>"transfer 50 dollars to Mom"</em> - or <em>"cancel"</em>
+            to leave.</p>
         <p><button id="cancel-transfer" type="button" class="secondary">Cancel</button></p>`,
     'settings': () => `
         <h1>Settings</h1>
         <p><label><input type="checkbox" checked> Paperless statements</label></p>
-        <p><label><input type="checkbox"> Text me about large withdrawals</label></p>`,
+        <p><label><input type="checkbox"> Text me about large withdrawals</label></p>
+        <p><label><input id="intro-setting" type="checkbox"${state.intro ? ' checked' : ''}> The voice assistant introduces herself when
+            voice turns on</label> - or say <em>"turn off the introduction"</em></p>`,
+    'weather': () => `
+        <h1>Weather</h1>
+        ${state.weather === null ? '<p>Getting the weather...</p>' : `<div class="card">${state.weather.text}</div>`}
+        <p class="timing">The weather comes from <a href="https://open-meteo.com/">Open-Meteo</a> and the place name from
+            <a href="https://nominatim.org/">Nominatim</a> (data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
+            contributors), with your location rounded to about 10 km. Your speech never leaves your computer.</p>`,
     'help': () => `
         <h1>Voice commands</h1>
         <p>Commands under a page work on that page. You can add "please", "can you", or "for me".</p>
@@ -75,7 +87,7 @@ function route() {
 // Go to a page (sign in first for a protected page) - returns what to say
 const pageNames = {
     'home': 'the home page', 'balance': 'your account balance', 'transactions': 'your transactions', 'transfer': 'the transfer page',
-    'settings': 'settings', 'help': 'the voice commands', 'signin': 'sign in'
+    'settings': 'settings', 'help': 'the voice commands', 'signin': 'sign in', 'weather': 'the weather'
 };
 function go(page) {
     const signInFirst = protectedPages.has(page) && !state.signedIn;
@@ -107,6 +119,7 @@ function render() {
     document.getElementById('account').textContent = state.signedIn ? 'Signed in (demo)' : 'Not signed in';
     document.getElementById('signin')?.addEventListener('click', () => signIn());
     document.getElementById('cancel-transfer')?.addEventListener('click', () => actions.cancelTransfer());
+    document.getElementById('intro-setting')?.addEventListener('change', (event) => setIntro(event.target.checked));
     for (const button of document.querySelectorAll('[data-filter]')) {
         button.addEventListener('click', () => setFilter(button.dataset.filter));
     }
@@ -141,12 +154,14 @@ const actions = {
         setFilter('all');
         return 'Showing all transactions.';
     },
-    'transfer': ({amount}) => {
-        if (amount !== undefined) {
-            state.amount = amount;
-        }
+    'transfer': ({amount, payee}) => {
+        state.amount = amount ?? state.amount;
+        state.payee = payee ?? state.payee;
         const said = go('transfer');
-        return state.signedIn && amount !== undefined ? `Transfer ${amount} dollars to savings.` : said;
+        if (!state.signedIn || (amount === undefined && payee === undefined)) {
+            return said;
+        }
+        return `Transfer ${amount ?? state.amount} dollars to ${state.payee === 'Savings' ? 'savings' : state.payee}.`;
     },
     'cancelTransfer': () => {
         state.notice = 'Transfer canceled.';
@@ -169,8 +184,96 @@ const actions = {
     'stopListening': () => {
         say('Turning off voice commands.').finally(() => voice.stop());
         return null;
+    },
+    'weather': async () => {
+        state.weather = null;
+        go('weather');
+        try {
+            state.weather = await weatherReport();
+        } catch (error) {
+            state.weather = {'text': `Sorry, I couldn't get the weather: ${error.message}`};
+        }
+        render();
+        return state.weather.said ?? state.weather.text;
+    },
+    'introOff': () => {
+        setIntro(false);
+        return "Okay, I won't introduce myself.";
+    },
+    'introOn': () => {
+        setIntro(true);
+        return "Okay, I'll introduce myself when voice turns on.";
     }
 };
+
+
+// The introduction setting
+function setIntro(intro) {
+    state.intro = intro;
+    localStorage.setItem('voiceIntro', intro ? 'on' : 'off');
+    if (route().page === 'settings') {
+        render();
+    }
+}
+
+
+// The weather where you are, from Open-Meteo, and the place's name, from OpenStreetMap's Nominatim (neither needs a
+// key) - your location, rounded to about 10 km
+const WEATHER_CODES = {
+    '0': 'clear', '1': 'mostly clear', '2': 'partly cloudy', '3': 'cloudy', '45': 'foggy', '48': 'foggy', '51': 'drizzling',
+    '53': 'drizzling', '55': 'drizzling', '56': 'freezing drizzle', '57': 'freezing drizzle', '61': 'raining lightly', '63': 'raining',
+    '65': 'raining hard', '66': 'freezing rain', '67': 'freezing rain', '71': 'snowing lightly', '73': 'snowing', '75': 'snowing hard',
+    '77': 'snowing', '80': 'rain showers', '81': 'rain showers', '82': 'heavy rain showers', '85': 'snow showers', '86': 'snow showers',
+    '95': 'thunderstorms', '96': 'thunderstorms with hail', '99': 'thunderstorms with hail'
+};
+async function weatherReport() {
+    const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('I need your location.')), {'maximumAge': 600000, 'timeout': 15000});
+    });
+    const fahrenheit = /-(US|LR|MM)$/.test(navigator.language);
+    const latitude = position.coords.latitude.toFixed(1);
+    const longitude = position.coords.longitude.toFixed(1);
+    const place = placeName(latitude, longitude);
+    const query = new URLSearchParams({
+        latitude, longitude,
+        'current': 'temperature_2m,weather_code,wind_speed_10m', 'daily': 'temperature_2m_max,temperature_2m_min,precipitation_probability_max',
+        'temperature_unit': fahrenheit ? 'fahrenheit' : 'celsius', 'wind_speed_unit': fahrenheit ? 'mph' : 'kmh', 'timezone': 'auto', 'forecast_days': '1'
+    });
+    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query}`);
+    if (!response.ok) {
+        throw new Error(`the weather service said ${response.status}.`);
+    }
+    const {current, daily} = await response.json();
+    const {city, region} = await place;
+    const degrees = (value) => `${Math.round(value)}`;
+    const rain = daily.precipitation_probability_max[0];
+    const conditions = `${degrees(current.temperature_2m)} degrees and ${WEATHER_CODES[current.weather_code] ?? 'mixed'}`;
+    const range = `high ${degrees(daily.temperature_2m_max[0])}, low ${degrees(daily.temperature_2m_min[0])}`;
+    return {
+        // Spoken short - the page shows it all
+        'said': `${city ? `In ${city}, it's` : "It's"} ${conditions}. ${range[0].toUpperCase()}${range.slice(1)}.`,
+        'text': `${city ? `<strong>${[city, region].filter(Boolean).join(', ')}</strong>: ` : ''}${conditions}; ${range}, ` +
+            `${rain} percent chance of rain, wind ${degrees(current.wind_speed_10m)} ${fahrenheit ? 'mph' : 'km/h'}.`
+    };
+}
+
+
+// A location's place name - {city, region}, empty if it can't be found (cached for the session)
+async function placeName(latitude, longitude) {
+    const key = `place ${latitude},${longitude}`;
+    try {
+        if (sessionStorage.getItem(key) === null) {
+            const query = new URLSearchParams({'format': 'jsonv2', 'lat': latitude, 'lon': longitude, 'zoom': '10', 'accept-language': navigator.language});
+            const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${query}`);
+            const {address = {}} = await response.json();
+            const city = address.city ?? address.town ?? address.village ?? address.municipality ?? address.county;
+            sessionStorage.setItem(key, JSON.stringify({city, 'region': address.state ?? address.country}));
+        }
+        return JSON.parse(sessionStorage.getItem(key));
+    } catch {
+        return {};
+    }
+}
 
 
 // Say something - the site's voice, PicoVox's female voice - while the voice commands ignore the microphone. Keep it
@@ -198,6 +301,14 @@ const threshold = document.getElementById('threshold');
 const pct = (value) => `${Math.round(100 * value)}%`;
 let speechEnded = 0;
 
+// Turn on voice commands, and introduce the site's voice
+async function turnOn() {
+    await voice.start();
+    if (voice.listening && state.intro) {
+        say("Hi, I'm Demo Bank's voice assistant. How can I help?");
+    }
+}
+
 toggle.addEventListener('click', () => {
     // Make the speech audio context in the click, so the browser lets it play later
     speechContext ??= new AudioContext({'sampleRate': 24000});
@@ -205,7 +316,7 @@ toggle.addEventListener('click', () => {
     if (voice.listening) {
         voice.stop();
     } else {
-        voice.start();
+        turnOn();
     }
 });
 threshold.addEventListener('input', () => {
@@ -281,10 +392,11 @@ voice.addEventListener('choice', ({detail}) => {
             item.textContent = `${detail.id} (matched the words "${detail.text}")`;
         }
     }
-    const said = actions[detail.id](detail.values);
-    if (said !== null) {
-        say(said);
-    }
+    Promise.resolve(actions[detail.id](detail.values)).then((said) => {
+        if (said !== null) {
+            say(said);
+        }
+    });
 });
 voice.addEventListener('transcript', ({detail}) => {
     document.getElementById('heard').textContent = `"${detail.text}"`;
@@ -302,5 +414,5 @@ voice.addEventListener('error', ({detail}) => {
 globalThis.addEventListener('hashchange', render);
 render();
 if (params.has('autostart')) {
-    voice.start();
+    turnOn();
 }

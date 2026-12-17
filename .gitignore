@@ -2,7 +2,6 @@
 /build/download/
 /model/
 /lib/commands.js
-/test/audio/
 /test/session/
 /test/reference/
 /test/cache/

@@ -1,5 +1,5 @@
 // Show the model's top next tokens along a phrase's token path - where a command's probability goes
-// usage: node test/debugPath.mjs <tokenizer.json> <test/audio name>=<phrase>...
+// usage: node test/debugPath.mjs <tokenizer.json> <file.wav>=<phrase>... (16 kHz WAV files - test/cache has the validator's)
 import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import {Tokenizer} from '../build/compileCommands.mjs';
 import {readFileSync} from 'node:fs';
@@ -11,7 +11,7 @@ const model = new Moonshine(parseSafetensors(file.buffer.slice(file.byteOffset, 
 const tokenizer = new Tokenizer(JSON.parse(readFileSync(process.argv[2], 'utf8')));
 for (const [wav, phrase] of process.argv.slice(3).map((arg) => arg.split('='))) {
     const transcription = model.transcription();
-    transcription.push(readWav(`${root}test/audio/${wav}.wav`));
+    transcription.push(readWav(wav));
     transcription.finish();
     const path = [model.startToken, ...tokenizer.encode(phrase)];
     console.log(`\n${wav}: "${phrase}"`);

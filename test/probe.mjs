@@ -50,7 +50,8 @@ try {
             const [top] = choices;
             const label = top.probability >= none ? top.id : 'none';
             tops.set(label, (tops.get(label) ?? 0) + 1);
-            console.log(`  ${voice.padEnd(26)} ${label.padEnd(16)} ${(100 * Math.max(top.probability, none)).toFixed(0).padStart(3)}%  heard "${heard}"`);
+            const values = label === 'none' || Object.keys(top.values ?? {}).length === 0 ? '' : ` ${JSON.stringify(top.values)}`;
+            console.log(`  ${voice.padEnd(26)} ${`${label}${values}`.padEnd(16)} ${(100 * Math.max(top.probability, none)).toFixed(0).padStart(3)}%  heard "${heard}"`);
         }
         console.log(`  => ${[...tops].map(([label, count]) => `${label} ${count}`).join(', ')} of ${voices.length}`);
     }

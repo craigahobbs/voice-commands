@@ -1,12 +1,15 @@
-# Voice commands for static web sites - stage 1 demo
+# Voice commands for static web sites
 
 A static web page you can talk to. It listens to the microphone for a site's fixed set of commands. For each
 utterance it produces a table of the active command IDs with their probabilities, plus "none". The page acts when
-the top command's probability is at least a threshold. Speech recognition runs in the page, in a worker, in plain
-JavaScript (no WebAssembly, no WebGPU, no dependencies). No audio leaves the computer.
+the top command's probability is at least a threshold. Commands can take numbers ("transfer 50 dollars"). Speech
+recognition runs in the page, in a worker, in plain JavaScript (no WebAssembly, no WebGPU). No audio leaves the
+computer.
 
-The demo site is "Demo Bank", a fictional bank with no real accounts. Say "show me my account balance" and it goes to
-the sign-in page; say "sign in" and it continues to the balance.
+The demo site is "Demo Bank", a fictional bank with no real accounts. Say "show me my account balance" and it says
+"Please sign in first"; say "sign in" and it continues. Say "transfer 500 dollars to Mom", or "what's the weather" -
+the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for your location). It says what it does in a female voice, with
+[PicoVox](https://github.com/craigahobbs/picovox) (speech synthesis in the page, also plain JavaScript).
 
 
 ## Run it
@@ -18,11 +21,11 @@ make run
 Open http://localhost:8000 and click "Turn on voice". The microphone needs `localhost` or HTTPS.
 
 The first run downloads Moonshine streaming tiny from Hugging Face (176 MB, a pinned revision checked by SHA-256). It
-then builds the int8 model files in `model/` (49 MB, 45 MB gzipped) and compiles `commands.json` to
-`lib/commands.js`. You need Node.js 22 or later and Python 3 (for `http.server`).
+then builds the int8 model files in `model/` (49 MB, 45 MB gzipped), compiles `commands.json` to `lib/commands.js`,
+and installs PicoVox (`npm install`). You need Node.js 22 or later and Python 3 (for `http.server`).
 
-To publish the site, run `make model commands`, then upload the directory to any static host. The generated files
-are not in git.
+To publish the site, run `make model commands node_modules`, then upload the directory to any static host. The
+generated files are not in git.
 
 
 ## How it works
@@ -33,33 +36,61 @@ are not in git.
   error rate equals float32's on the LibriSpeech sample (10.5%).
 - **Streaming.** The encoder runs while you speak (sliding-window attention, causal convolutions). When speech ends,
   only the last 240 ms of encoder lookahead and the command scoring remain.
-- **Command tree.** `commands.json` defines the commands and their phrases. Each phrase uses `[optional]` words and
-  `(a | b)` alternatives, and a command can have child commands. `build/compileCommands.mjs` expands and tokenizes
-  the phrases into a token tree, `lib/commands.js`.
-- **Choosing** (`lib/chooser.js`). The decoder walks the token tree. At each node, the model's next-token
-  probabilities split the node's probability among the phrases that continue, the end of a phrase, and everything
-  else ("none"). Branches below 0.2% are pruned. The cost depends on how many phrases are plausible, not how many
-  exist.
+- **Commands.** `build/compileCommands.mjs` expands each command's phrase patterns and tokenizes them into a token
+  graph - a tree of the phrases whose identical endings are merged, so thousands of phrases take a few thousand
+  nodes - and into a regular expression per command (`lib/commands.js`).
+- **Choosing** (`lib/chooser.js`). The decoder walks the token graph, scoring every phrase against the audio at once.
+  At each node, the model's next-token probabilities split the node's probability among the phrases that continue,
+  the end of a phrase, and everything else ("none"). Branches below 0.2% are pruned, so the cost depends on how many
+  phrases are plausible, not how many exist.
   - **Spelling variants:** capitalization, title case, and commas are allowed.
   - **Command prior:** a factor ("boost", default 100) for how much more likely a command is than the model's
     general prior assumes.
+  - **Slots:** a number slot (`{amount:1-10000}`) is a small graph of the numbers in its range, in digits and in
+    words, as the model writes them; a list slot (`{payee}`) is a graph of the list's values. The choice has the most
+    likely path's values - `{amount: 500, payee: "Mom"}`.
+- **Text fallback.** When no command is likely enough, the page matches what the model heard (the transcript) to
+  each command's regular expression - exact phrases, then patterns with gaps ("... balance").
 - **Context.** Commands under a page's command are active only on that page. Only the active commands are scored.
+- **Spoken replies.** The demo says what it does. The voice commands ignore the microphone while it speaks, so it
+  doesn't hear itself - keep replies short.
 
 
 ## Define commands
 
+`commands.json` holds a site's **choice model** - written by the site's author: who visits, and each command's ID,
+description, and a few examples - and its **match model**: every way people will say each command, as phrase
+patterns.
+
 ```json
 {
-    "prefixes": ["please", "(can | could) you [please]", "now"],
-    "suffixes": ["please", "now", "for me"],
+    "site": "Demo Bank - a fictional personal banking site...",
+    "words": {"show": "show [me] | let me see | pull up | take me to"},
+    "prefixes": ["please", "(can | could) you [please]", "I (want | need) to"],
+    "suffixes": ["please", "for me"],
     "commands": [
-        {"id": "balance", "phrases": ["show [me] my [account] balance", "(what's | what is) my [account] balance"]},
-        {"id": "transactions", "phrases": ["show [me] my [recent] transactions"], "commands": [
-            {"id": "deposits", "phrases": ["show [me] [only] [the] deposits"]}
+        {"id": "balance", "description": "show the account balances", "examples": ["show my balance"],
+            "phrases": ["[my] [account] balance", "<show> my [account] balance", "how much money do I have"]},
+        {"id": "transfer", "description": "open the transfer form, optionally with an amount",
+            "examples": ["transfer {amount:1-10000} dollars"], "commands": [
+                {"id": "cancelTransfer", "description": "on the transfer page, cancel it", "examples": ["cancel the transfer"]}
         ]}
     ]
 }
 ```
+
+| Pattern | Meaning |
+| --- | --- |
+| `[words]` | optional |
+| `(a \| b)` | a choice |
+| `<name>` | a word group from `words` |
+| `...` | a gap of up to 3 words - text fallback only |
+| `{name:a-b}` | a number from a to b; `${name:a-b}` for "$50" |
+| `{list}` | one of a list's values (`"lists": {"payee": {"Mom": "[my] (mom \| mum)"}}`) |
+
+**Writing the match model.** The `voice-match-model` skill (`.claude/skills/voice-match-model/SKILL.md`) has an AI
+write the match model from the choice model: model the users and their words, write test cases first, write the
+patterns, then validate them with spoken audio and iterate. Compile with:
 
 ```sh
 make commands
@@ -73,60 +104,87 @@ import {VoiceCommands} from './lib/voice.js';
 
 const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': 0.6});
 voice.addEventListener('choices', ({detail}) => console.log(detail.choices, detail.none));  // every utterance
-voice.addEventListener('choice', ({detail}) => navigate(detail.id));  // the top choice, if >= minChoice
+voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
 voice.setContext('transactions');  // the current page's command ID
+voice.hold(playback.finished);  // ignore the microphone while the page speaks
 button.onclick = () => voice.start();  // from a click, for microphone permission
 ```
+
+A `choice` comes from the audio (`source: "audio"`) or, with `textMatch` (the default), from the transcript
+(`source: "text"`). `VoiceCommands.microphones()` and the `deviceId` property choose the microphone; if it disconnects,
+listening stops with an `error` event.
 
 
 ## Results
 
-Measured on an Apple M3 Max, on one core.
+Measured on an Apple M3 Max. The test voices are macOS's synthetic English voices: 8 accents by default, and 28
+(including the older robotic ones) for held-out measurements.
 
-**Spoken test cases.** 336 utterances: 42 sentences, each spoken by 8 macOS voices with different accents, using
-boost 100 (`test/evalChooser.mjs`).
+**Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
+match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances, at the default threshold (60%):
 
-| Threshold | In-grammar commands acted on correctly | Wrong command | Off-topic false triggers |
-| --- | --- | --- | --- |
-| 50% | 98% | 0% | 0 of 120 |
-| 60% (default) | 96% | 0% | 0 of 120 |
-| 80% | 95% | 0% | 0 of 120 |
+| Match model | Method | Commands acted on correctly | Wrong command | "None" acted |
+| --- | --- | --- | --- | --- |
+| Hand-written (2,912 phrases) | audio, then text | 13% | 0% | 0% |
+| Skill-written (198,640 phrases) | audio | 60% | 1% | 1% |
+| Skill-written | text only | 44% | 0% | 0% |
+| Skill-written | audio, then text | 60% | 1% | 1% |
 
-- **Top choice:** it was the right command for all 168 in-grammar utterances. A miss is always "no action", never a
-  wrong command. The misses are badly misheard words ("Cabs all that's rads for" for "Cancel the transfer").
-- **Off-topic speech:** 120 utterances, including "help yourself to some cookies" and "I have to go home early
-  today". The closest came within about 16x of triggering at the default threshold.
-- **Unlisted paraphrases** ("take me to my balance") never act. Every phrasing must be in the command tree.
+- **Coverage is the lever.** The skill-written patterns contain 70% of the held-out phrasings. Those were acted on
+  correctly 86% of the time across all 28 voices; the others, 1%. The misses are mostly heard right but not listed
+  ("go to the dashboard", "change my password", "let me in").
+- **Audio beats text.** Scoring the audio against the patterns is 16 points better than matching the transcript to
+  the same patterns: it recovers misheard words ("Hell." for "help"). The text fallback added nothing here - its
+  exact phrases are the ones the audio already scores; only gap patterns could add to it.
+- **False triggers.** "hmm" heard as "home" (7 of 28 voices), "uh huh" as home (1), and "can you help me carry the
+  groceries in" as help (4). The skill now asks for filler "none" cases, so the held-out fillers are no longer unseen.
+
+**Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, and the
+introduction commands; 8 voices): 94% correct (audio alone 93%, text alone 78%), 3 of 368 "none" cases acted. By
+voice, from 73% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard as "grads for").
+
+**Numbers.** Audio scoring finds numbers the transcript gets wrong: "Transfer 250 dollars to savings" was heard as
+"Transfer to 150" by 6 of 8 voices, and the audio scoring chose 250 for 4 of them. A test match model of bets and
+volume (`test/models/slots.json`) is 79% correct with 8 voices; its short commands ("bet 50") are the hardest.
 
 **Speed.**
 
-- **End of speech to choices:** median 73 ms, 90th percentile 147 ms, max 235 ms. The voice detector first waits
-  0.5 s of silence to decide speech has ended.
+- **End of speech to choices:** 77-382 ms in the browser session; the slowest is "transfer 75 dollars to Mom" (46
+  decoder steps through the amount and payee). The voice detector first waits 0.5 s of silence to decide speech has
+  ended.
 - **Streaming encoder:** 167 ms per second of audio, 17% of a core while speaking.
 - **Model:** loads and expands in about 0.1 s from a local file. Memory is about 150-200 MB, with the weights as
   float32 for speed.
 
-**Headless Chrome** (`test/browserTest.mjs`). A WAV file stands in for the microphone, through the full path:
-AudioWorklet, resampling, voice detection, worker, choice, navigation. An 8-utterance session was all correct, with
-choices 87-195 ms after speech ended.
-
-- **Session:** balance (redirected to sign-in), sign in, transactions, deposits, weather (none), transfer, never
-  mind, log out.
-- **Not tested:** Safari, which has the same features and a faster JavaScript engine for these kernels, and Firefox.
-
+**Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
+AudioWorklet, resampling, voice detection, worker, choice, action, and spoken reply. The session - balance
+(redirected to sign-in), sign in, transactions, deposits, a remark (none), "transfer 75 dollars to Mom", never mind,
+log out - is all correct. The weather command was checked with a fixed test location and Open-Meteo's real data.
+Safari and Firefox are not tested.
 
 ## Limits
 
 - **English only**, like the model.
-- **Phrasings:** only listed phrasings act. Generating paraphrases at build time is the next step.
+- **Phrasings:** the audio scores only the match model's phrasings; others need the text fallback, which needs the
+  model to hear them right. The `voice-match-model` skill writes the phrasings, and the validator measures them.
 - **Test voices:** they are synthetic. Real microphones, rooms, and accents need testing.
 - **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. The command scoring
   rejects off-topic speech, but use confirmation for consequential actions.
+- **Spoken replies block the microphone.** The page ignores the microphone while it speaks, so a command spoken over a
+  reply is lost. Interrupting a reply (barge-in) needs echo cancellation to work on the device - a next step.
 
 
 ## Development
 
-- **`make eval`** - scores the spoken test cases in `test/cases.json`. It speaks them with 8 macOS voices first.
+- **`node test/validate.mjs <cases.json>`** - validates a match model: static checks, the text matcher, then the
+  cases spoken by macOS voices (8 by default, `--voices=all` for 28) - audio, text, and combined - with the failing
+  phrases and what the model heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in
+  `test/cache/`.
+- **`node test/probe.mjs "<phrase>"...`** - speaks phrases with every voice and shows what the model heard and chose.
+- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices.
+- **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
+  held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs a scripted session in headless Chrome, with a WAV file as the microphone (macOS).
 - **`make reference-check`** - checks the JavaScript model against PyTorch on the LibriSpeech sample: identical
   tokens in float32, a streaming encoder identical to the whole-utterance encoder, and int8's word error rate. It
@@ -139,20 +197,26 @@ choices 87-195 ms after speech ended.
 ## Files
 
 - `index.html`, `app.js`, `style.css` - the demo site
-- `commands.json` - the demo site's command tree
+- `commands.json` - the demo site's choice model and match model
 - `lib/voice.js` - the page API (`VoiceCommands`)
 - `lib/worker.js` - the worker: audio, voice detection, encoder, choices
 - `lib/capture.js` - the microphone audio worklet
 - `lib/moonshine.js` - the speech model
-- `lib/chooser.js` - command scoring
-- `lib/audio.js` - resampler and voice detector (the detector is from omni-talk)
+- `lib/chooser.js` - command scoring and the text fallback
+- `lib/audio.js` - resampler and voice detector
 - `build/buildModel.mjs` - downloads the model and builds the int8 model files
 - `build/compileCommands.mjs` - the command compiler and tokenizer
-- `test/` - the evaluation, the browser test, and the reference checks
+- `.claude/skills/voice-match-model/` - the skill for writing match models
+- `test/` - the validator, the browser test, and the reference checks; `test/bank-dev.json` and
+  `test/bank-heldout.json` - the demo's dev and held-out cases; `test/models/` - a test match model with number slots
+  (bets and volume)
 
 
 ## License
 
 MIT - see `LICENSE`. The model weights are
 [Moonshine streaming tiny](https://huggingface.co/moonshine-ai/moonshine-streaming-tiny) by Moonshine AI (Useful
-Sensors), MIT License. They are downloaded at build time.
+Sensors), MIT License. They are downloaded at build time. [PicoVox](https://github.com/craigahobbs/picovox) is MIT
+License.
+
+

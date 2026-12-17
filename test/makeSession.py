@@ -1,4 +1,4 @@
-# Make a 48 kHz "microphone" WAV for the browser test: silence, then utterances separated by 4.5 s of silence (time
+# Make a 48 kHz "microphone" WAV for the browser test: silence, then utterances separated by GAP seconds of silence (4.5 by default - time
 # for the site's spoken reply)
 # usage: python3 makeSession.py <out.wav> <voice> <lead seconds> <utterance>...
 import os, subprocess, sys, tempfile, wave
@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, f'{ix}.wav')
         subprocess.run(['say', '-v', voice, '-o', path, f'--data-format=LEI16@{rate}', text], check=True)
         with wave.open(path) as speech:
-            frames += speech.readframes(speech.getnframes()) + b"\0\0" * int(4.5 * rate)
+            frames += speech.readframes(speech.getnframes()) + b"\0\0" * int(float(os.environ.get("GAP", "4.5")) * rate)
 with wave.open(out, 'wb') as session:
     session.setnchannels(1)
     session.setsampwidth(2)

@@ -20,7 +20,7 @@
 import {CommandChooser, normalizeText} from '../lib/chooser.js';
 import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import {QUICK_VOICES, VOICES} from './voices.mjs';
-import {Tokenizer, compileCommands} from '../build/compileCommands.mjs';
+import {Tokenizer, compileCommands, expandPhrase} from '../build/compileCommands.mjs';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {availableParallelism} from 'node:os';
@@ -133,9 +133,14 @@ for (const model of models) {
     });
     walk(model.tree.commands);
     for (const {id, example} of examples) {
-        // Slots get their smallest value
+        // Number slots get their smallest value, list slots their first
         const values = {};
         const phrase = example.replace(/\{(\w+)(?::(\d+)-\d+)?\}/g, (slot, name, min = '0') => {
+            const list = model.compiled.lists.find((item) => item.name === name);
+            if (list !== undefined) {
+                [values[name]] = list.values;
+                return expandPhrase(Object.values(model.tree.lists[name] ?? {})[0] ?? list.values[0], model.tree.words)[0] ?? list.values[0];
+            }
             values[name] = Number(min);
             return min;
         }).replace(/[[\]()|<>]/g, ' ');
@@ -150,9 +155,9 @@ for (const model of models) {
         `${model.compiled.graph.tokens.length} graph nodes, ${(size / 1024).toFixed(0)} KB`);
 }
 
-// Is a choice ({id, values}) the item's command, with its values?
+// Is a choice ({id, values}) the item's command, with the item's values (others may be there, too)?
 function isCorrect(item, choice) {
-    return choice?.id === item.expect && (item.values === undefined || JSON.stringify(choice.values ?? {}) === JSON.stringify(item.values));
+    return choice?.id === item.expect && Object.entries(item.values ?? {}).every(([name, value]) => choice.values?.[name] === value);
 }
 
 
@@ -230,6 +235,31 @@ for (const [modelIndex, model] of models.entries()) {
         }
     }
 }
+
+// Each model's combined method by voice, and at other audio thresholds
+for (const [modelIndex, model] of models.entries()) {
+    const byVoice = voices.map((voice) => {
+        const voiceResults = results.filter(({ix}) => utterances[ix].voice === voice && utterances[ix].expect !== null);
+        const correct = voiceResults.filter(({ix, results: modelResults}) => isCorrect(utterances[ix], methods['audio, then text'](modelResults[modelIndex]))).length;
+        return `${voice.replace(/ \(English \((.*)\)\)/, ' $1')} ${percent(correct, voiceResults.length).trim()}`;
+    });
+    console.log(`\n${model.name} by voice (combined, correct): ${byVoice.join(', ')}`);
+    const sweep = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((level) => {
+        let correct = 0;
+        let falseTriggers = 0;
+        for (const {ix, results: {[modelIndex]: {audio, text}}} of results) {
+            const choice = audio.probability >= level ? audio : text;
+            if (utterances[ix].expect === null) {
+                falseTriggers += choice === null ? 0 : 1;
+            } else {
+                correct += isCorrect(utterances[ix], choice) ? 1 : 0;
+            }
+        }
+        return `${level}: ${percent(correct, commandTotal).trim()} / ${percent(falseTriggers, noneTotal).trim()}`;
+    });
+    console.log(`${model.name} by threshold (combined, correct / none acted): ${sweep.join(', ')}`);
+}
+
 
 // Each model's failing phrases (combined method), worst first, with what the model heard
 const failureCount = Number(option('failures', 25));

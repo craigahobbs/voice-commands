@@ -13,10 +13,12 @@
 //               the token graph
 //   {name:a-b}  a number slot from a to b (default 0-1000), in digits or words as the model writes them (words up to
 //               1000) - "bet {amount:1-500}", "${amount}" (digits only); the choice has the value ({amount: 50})
+//   {list}      a list slot - one of the list's values, a word of its own - "transfer to {payee}"; the choice has
+//               the value ({payee: "Mom"})
 //
-// The tree: {words: {name: pattern}, prefixes: [pattern], suffixes: [pattern], commands: [{id, description,
-// examples: [pattern], phrases: [pattern], commands: [...]}]}. Prefixes and suffixes are optional around every command
-// phrase ("please", "for me").
+// The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
+// [pattern], commands: [{id, description, examples: [pattern], phrases: [pattern], commands: [...]}]}. Prefixes and
+// suffixes are optional around every command phrase ("please", "for me").
 import {readFileSync, writeFileSync} from 'node:fs';
 import {normalizeText} from '../lib/chooser.js';
 
@@ -28,6 +30,7 @@ const GAP_WORDS = 3;
 const SLOT = /\{(\w+)(?::(\d+)-(\d+))?\}/g;
 const MAX_SLOT = 1000000;
 const MAX_WORDS = 1000;
+const LIST_TOKEN = -1000000;
 
 
 // A number's English word forms - "twenty five", "twenty-five", "one hundred and five", "a hundred"
@@ -134,6 +137,14 @@ function sequenceRegex(sequence, gaps, slots) {
             if (!item.word.includes('{')) {
                 return literal(item.word).map((word) => `${word} `).join('');
             }
+            const list = listIndex(slots, item.word);
+            if (list >= 0) {
+                // A list slot - a named group for each value
+                return `(?:${slots.lists[list].patterns.map((pattern, value) => {
+                    slots.groups = (slots.groups ?? 0) + 1;
+                    return `(?<l${list}v${value}_${slots.groups}>${sequenceRegex(parsePattern(pattern, slots.words), false, slots)})`;
+                }).join('|')})`;
+            }
             const parts = item.word.split(/(\{[^}]*\})/).map((part) => {
                 if (!part.startsWith('{')) {
                     return literal(part).join(' ');
@@ -151,7 +162,17 @@ function sequenceRegex(sequence, gaps, slots) {
 }
 
 
-// The index of a slot ("{name:min-max}") in the slot list, added if new
+// The index of a list slot word ("{payee}"), or -1 if the word isn't one - a list slot must be a word of its own
+function listIndex(slots, word) {
+    const list = slots.lists.findIndex(({name}) => word.includes(`{${name}}`));
+    if (list >= 0 && word !== `{${slots.lists[list].name}}`) {
+        throw new Error(`The list slot "{${slots.lists[list].name}}" must be a word of its own, not "${word}"`);
+    }
+    return list;
+}
+
+
+// The index of a number slot ("{name:min-max}") in the slot list, added if new
 function slotIndex(slots, text) {
     const [, name, min = '0', max = '1000'] = text.match(new RegExp(SLOT.source));
     if (Number(min) > Number(max) || Number(max) > MAX_SLOT) {
@@ -180,10 +201,14 @@ export class Tokenizer {
         this.words = new Map();
     }
 
-    // Tokenize text - a slot ("{name}") in a word is the placeholder token from slotToken(slotText)
+    // Tokenize text - a slot ("{name}") in a word is the placeholder token from slotToken(slotText, wordStart)
     encode(text, slotToken = null) {
         return text.split(' ').flatMap((word) => {
             if (word.includes('{') && slotToken !== null) {
+                const whole = word.match(/^\{[^}]*\}$/) !== null ? slotToken(word, true) : null;
+                if (whole !== null && whole <= LIST_TOKEN) {
+                    return [whole];
+                }
                 return word.split(/(\{[^}]*\})/).flatMap((part, ix, parts) => {
                     if (part.startsWith('{')) {
                         return [slotToken(part, ix === 1 && parts[0] === '')];
@@ -302,14 +327,18 @@ function orderGraph(tokens, ends, children) {
 }
 
 
-// Replace each slot placeholder node with a copy of its range's number graph (digits, and words when the slot starts a
-// word), whose number ends continue as the placeholder did
-function spliceSlots(graph, slots, tokenizer) {
+// Replace each slot placeholder node with a copy of its slot's graph - a number range's (digits, and words when the slot
+// starts a word) or a list's values - whose ends continue as the placeholder did
+function spliceSlots(graph, slots, lists, words, tokenizer) {
     const digitTokens = [...'0123456789'].map((digit) => tokenizer.vocab.get(digit));
     const space = tokenizer.vocab.get('\u2581');
     const numberGraphs = new Map();
     const numberGraph = (token) => {
-        if (!numberGraphs.has(token)) {
+        if (!numberGraphs.has(token) && token <= LIST_TOKEN) {
+            const {patterns} = lists[LIST_TOKEN - token];
+            const sequences = patterns.flatMap((pattern) => expandPhrase(pattern, words)).map((phrase) => ({'tokens': tokenizer.encode(phrase), 'command': 0}));
+            numberGraphs.set(token, buildGraph(sequences, -1));
+        } else if (!numberGraphs.has(token)) {
             const index = Math.floor((-token - 1) / 2);
             const wordStart = (-token - 1) % 2 === 1;
             const {min, max} = slots[index];
@@ -377,8 +406,15 @@ export function compileCommands(tree, tokenizer, startToken) {
     const suffixes = ['', ...withoutGaps(tree.suffixes ?? [])];
     const owners = new Map();
     const sequences = [];
-    const slots = {'list': []};
-    const slotToken = (text, wordStart) => placeholder(slotIndex(slots, text), wordStart);
+    const lists = Object.entries(tree.lists ?? {}).map(([name, values]) => {
+        const entries = Array.isArray(values) ? values.map((value) => [value, value]) : Object.entries(values);
+        return {name, 'values': entries.map(([value]) => value), 'patterns': entries.map(([, pattern]) => pattern)};
+    });
+    const slots = {'list': [], lists, words};
+    const slotToken = (text, wordStart) => {
+        const list = listIndex(slots, text);
+        return list >= 0 ? LIST_TOKEN - list : placeholder(slotIndex(slots, text), wordStart);
+    };
     for (const [commandIndex, command] of commands.entries()) {
         for (const phrase of withoutGaps(command.patterns)) {
             for (const prefix of prefixes) {
@@ -401,7 +437,7 @@ export function compileCommands(tree, tokenizer, startToken) {
             }
         }
     }
-    const graph = spliceSlots(buildGraph(sequences, startToken), slots.list, tokenizer);
+    const graph = spliceSlots(buildGraph(sequences, startToken), slots.list, lists, words, tokenizer);
 
     // The other-case forms of each graph token ("▁History" for "▁history")
     const byLower = new Map();
@@ -431,7 +467,7 @@ export function compileCommands(tree, tokenizer, startToken) {
             return {
                 id,
                 parent,
-                ...(exact.includes('(?<s') ? {'slots': true} : {}),
+                ...(/\(\?<[sl]/.test(exact) ? {'slots': true} : {}),
                 'examples': (examples.length > 0 ? examples.map((example) => expandPhrase(example, words)[0])
                     : patterns.map((pattern) => withoutGaps([pattern])[0]).filter((phrase) => phrase !== undefined))
                     .map((example) => example.replace(SLOT, (slot, name) => `<${name}>`)),
@@ -441,6 +477,7 @@ export function compileCommands(tree, tokenizer, startToken) {
         }),
         'phrases': owners.size,
         'slots': slots.list,
+        'lists': lists.map(({name, values}) => ({name, values})),
         graph,
         alternatives,
         'endTokens': ['.', '?', '!'].map((piece) => tokenizer.vocab.get(piece)),

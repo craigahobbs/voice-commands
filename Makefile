@@ -7,11 +7,12 @@ PYTHON ?= python3
 
 .PHONY: help
 help:
-	@echo 'usage: make [model] [commands] [run] [eval] [browser-test] [reference-check] [clean]'
+	@echo 'usage: make [model] [commands] [run] [validate] [heldout] [browser-test] [reference-check] [clean]'
 	@echo '  model            - download Moonshine streaming tiny and build the int8 model files'
 	@echo '  commands         - compile commands.json to lib/commands.js'
 	@echo '  run              - serve the demo at http://localhost:$(PORT) (PORT=...)'
-	@echo '  eval             - score the spoken test cases (macOS voices)'
+	@echo '  validate         - validate the match model with the dev cases, spoken by 8 macOS voices'
+	@echo '  heldout          - measure the match model on the held-out cases, spoken by 28 macOS voices'
 	@echo '  browser-test     - run a scripted session in headless Chrome (macOS)'
 	@echo '  reference-check  - check the JavaScript model and tokenizer against PyTorch and Hugging Face'
 	@echo '                     (PYTHON with torch, transformers, numpy, soundfile, pyarrow, and tokenizers)'
@@ -44,27 +45,27 @@ node_modules: package.json
 	touch $@
 
 
-.PHONY: eval
-eval: model commands test/audio/.done
-	node test/evalChooser.mjs --boost=100
+.PHONY: validate
+validate: model commands
+	node test/validate.mjs test/bank-dev.json
 
-test/audio/.done: test/cases.json test/makeAudio.sh
-	rm -rf test/audio
-	test/makeAudio.sh
-	touch $@
+
+.PHONY: heldout
+heldout: model commands
+	node test/validate.mjs test/bank-heldout.json --voices=all --failures=0 --min-correct=0 --max-false=1
 
 
 .PHONY: browser-test
 browser-test: model commands test/session/session.wav
 	python3 -m http.server $(PORT) --bind 127.0.0.1 > /dev/null 2>&1 & SERVER=$$!; sleep 1; \
 	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 120 \
-		--expect=balance,signIn,transactions,deposits,-,transfer,cancelTransfer,signOut; \
+		--expect=balance,signIn,transactions,deposits,-,transfer:amount=75:payee=Mom,cancelTransfer,signOut; \
 	STATUS=$$?; kill $$SERVER; exit $$STATUS
 
-test/session/session.wav: test/makeSession.py
+test/session/session.wav: test/makeSession.py Makefile
 	mkdir -p test/session
 	python3 test/makeSession.py $@ Samantha 6 "Show me my account balance." "Sign in." "Show my transactions." \
-		"Show only deposits." "What's the weather like today?" "Transfer money." "Never mind." "Log me out."
+		"Show only deposits." "I wonder what's for dinner." "Transfer 75 dollars to Mom." "Never mind." "Log me out."
 
 
 .PHONY: reference-check
@@ -81,4 +82,4 @@ test/reference/reference.json: test/reference.py
 
 .PHONY: clean
 clean:
-	rm -rf $(DOWNLOAD) model lib/commands.js node_modules test/audio test/session test/reference test/cache
+	rm -rf $(DOWNLOAD) model lib/commands.js node_modules test/session test/reference test/cache
