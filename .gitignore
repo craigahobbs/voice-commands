@@ -5,5 +5,7 @@
 /test/audio/
 /test/session/
 /test/reference/
+/test/cache/
+/node_modules/
 .DS_Store
 __pycache__/

@@ -1,66 +1,208 @@
-// Compile a site's command tree (JSON) into a JavaScript module the voice worker loads: each command's phrases are
-// expanded and tokenized into a token tree (a trie) that the decoder walks to score every command at once.
+// Compile a site's command tree (JSON) into a JavaScript module the voice worker loads.
 //
 // usage: node build/compileCommands.mjs <commands.json> <tokenizer.json> <out.js>
 //
-// Phrase syntax: "[words]" is optional, "(a | b)" is a choice - "show [me] my (balance | account balance)"
+// Each command's examples and phrase patterns are expanded and tokenized into a token graph that the decoder walks to
+// score every command against the audio at once, and into regular expressions that match the transcript (the text
+// fallback). Phrase pattern syntax:
+//
+//   [words]     optional
+//   (a | b)     a choice
+//   <name>      a named word group, from the tree's "words" - "<show> my balance"
+//   ...         a gap of up to three words - text matching only ("... help ..."); phrases with a gap are left out of
+//               the token graph
+//   {name:a-b}  a number slot from a to b (default 0-1000), in digits or words as the model writes them (words up to
+//               1000) - "bet {amount:1-500}", "${amount}" (digits only); the choice has the value ({amount: 50})
+//
+// The tree: {words: {name: pattern}, prefixes: [pattern], suffixes: [pattern], commands: [{id, description,
+// examples: [pattern], phrases: [pattern], commands: [...]}]}. Prefixes and suffixes are optional around every command
+// phrase ("please", "for me").
 import {readFileSync, writeFileSync} from 'node:fs';
+import {normalizeText} from '../lib/chooser.js';
 
 
-// Expand a phrase pattern into its phrases
-export function expandPhrase(pattern) {
-    let pos = 0;
-    const parseSequence = (stop) => {
-        let results = [''];
-        while (pos < pattern.length && !stop.includes(pattern[pos])) {
-            let options;
-            if (pattern[pos] === '[') {
-                pos++;
-                options = [...parseChoice(']'), ''];
-                pos++;
-            } else if (pattern[pos] === '(') {
-                pos++;
-                options = parseChoice(')');
-                pos++;
-            } else {
-                let text = '';
-                while (pos < pattern.length && !'[]()|'.includes(pattern[pos])) {
-                    text += pattern[pos++];
-                }
-                options = [text];
-            }
-            results = results.flatMap((result) => options.map((option) => `${result} ${option}`));
+// The longest gap, in words
+const GAP_WORDS = 3;
+
+// A number slot in a word - {name} or {name:min-max}
+const SLOT = /\{(\w+)(?::(\d+)-(\d+))?\}/g;
+const MAX_SLOT = 1000000;
+const MAX_WORDS = 1000;
+
+
+// A number's English word forms - "twenty five", "twenty-five", "one hundred and five", "a hundred"
+export function numberWords(number) {
+    const units = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+        'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+    const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+    const belowHundred = (value) => {
+        if (value < 20) {
+            return [units[value]];
         }
-        return results;
+        const unit = value % 10;
+        return unit === 0 ? [tens[Math.floor(value / 10)]] : [`${tens[Math.floor(value / 10)]} ${units[unit]}`, `${tens[Math.floor(value / 10)]}-${units[unit]}`];
     };
-    const parseChoice = (close) => {
-        const options = [...parseSequence(`|${close}`)];
-        while (pattern[pos] === '|') {
-            pos++;
-            options.push(...parseSequence(`|${close}`));
-        }
-        if (pattern[pos] !== close) {
-            throw new Error(`Expected "${close}" in phrase "${pattern}"`);
-        }
-        return options;
-    };
-    const phrases = parseSequence('');
-    if (pos !== pattern.length) {
-        throw new Error(`Unexpected "${pattern[pos]}" in phrase "${pattern}"`);
+    if (number < 100) {
+        return belowHundred(number);
     }
-    return [...new Set(phrases.map((phrase) => phrase.replace(/\s+/g, ' ').trim()).filter((phrase) => phrase !== ''))];
+    if (number === 1000) {
+        return ['one thousand', 'a thousand'];
+    }
+    const hundreds = [`${units[Math.floor(number / 100)]} hundred`, ...(number < 200 ? ['a hundred'] : [])];
+    const rest = number % 100;
+    return hundreds.flatMap((hundred) => (rest === 0 ? [hundred] : belowHundred(rest).flatMap((words) => [`${hundred} ${words}`, `${hundred} and ${words}`])));
 }
 
 
-// A SentencePiece-style BPE tokenizer (Hugging Face tokenizer.json with byte fallback)
+// Parse a phrase pattern into a sequence of items: {word}, {gap}, or {options: [sequence], optional}
+export function parsePattern(pattern, words = {}, depth = 0) {
+    if (depth > 10) {
+        throw new Error(`Word groups nest too deeply in "${pattern}"`);
+    }
+    const symbols = pattern.match(/\.\.\.|<[^>]*>|[[\]()|]|[^\s[\]()|<>]+/g) ?? [];
+    let pos = 0;
+    const parseSequence = () => {
+        const sequence = [];
+        while (pos < symbols.length && !']|)'.includes(symbols[pos])) {
+            const symbol = symbols[pos++];
+            if (symbol === '[' || symbol === '(') {
+                const close = symbol === '[' ? ']' : ')';
+                const options = [parseSequence()];
+                while (symbols[pos] === '|') {
+                    pos++;
+                    options.push(parseSequence());
+                }
+                if (symbols[pos++] !== close) {
+                    throw new Error(`Expected "${close}" in phrase "${pattern}"`);
+                }
+                sequence.push({options, 'optional': symbol === '['});
+            } else if (symbol === '...') {
+                sequence.push({'gap': true});
+            } else if (symbol.startsWith('<')) {
+                const name = symbol.slice(1, -1);
+                if (!(name in words)) {
+                    throw new Error(`Unknown word group "${name}" in phrase "${pattern}"`);
+                }
+                sequence.push({'options': [parsePattern(words[name], words, depth + 1)], 'optional': false});
+            } else {
+                sequence.push({'word': symbol});
+            }
+        }
+        return sequence;
+    };
+    const sequence = parseSequence();
+    if (pos !== symbols.length) {
+        throw new Error(`Unexpected "${symbols[pos]}" in phrase "${pattern}"`);
+    }
+    return sequence;
+}
+
+
+// Expand a parsed pattern into its phrases (a gap is "...")
+function expandSequence(sequence) {
+    let results = [[]];
+    for (const item of sequence) {
+        let options;
+        if ('word' in item) {
+            options = [[item.word]];
+        } else if ('gap' in item) {
+            options = [['...']];
+        } else {
+            options = item.options.flatMap(expandSequence);
+            if (item.optional) {
+                options.push([]);
+            }
+        }
+        results = results.flatMap((result) => options.map((option) => [...result, ...option]));
+    }
+    return results;
+}
+
+
+// Expand a phrase pattern into its phrases
+export function expandPhrase(pattern, words = {}) {
+    return [...new Set(expandSequence(parsePattern(pattern, words)).map((phrase) => phrase.join(' ')).filter((phrase) => phrase !== ''))];
+}
+
+
+// A parsed pattern's regular expression source, for normalized text with a space after each word. Without gaps, a
+// gap never matches. A slot is a named group of digits - "s<slot index>_<count>".
+function sequenceRegex(sequence, gaps, slots) {
+    const literal = (text) => normalizeText(text).split(' ').filter((word) => word !== '').map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return sequence.map((item) => {
+        if ('word' in item) {
+            if (!item.word.includes('{')) {
+                return literal(item.word).map((word) => `${word} `).join('');
+            }
+            const parts = item.word.split(/(\{[^}]*\})/).map((part) => {
+                if (!part.startsWith('{')) {
+                    return literal(part).join(' ');
+                }
+                const index = slotIndex(slots, part);
+                slots.groups = (slots.groups ?? 0) + 1;
+                return `(?<s${index}_${slots.groups}>\\d+)`;
+            });
+            return `${parts.join('')} `;
+        } else if ('gap' in item) {
+            return gaps ? `(?:\\S+ ){0,${GAP_WORDS}}` : '(?!)';
+        }
+        return `(?:${item.options.map((option) => sequenceRegex(option, gaps, slots)).join('|')})${item.optional ? '?' : ''}`;
+    }).join('');
+}
+
+
+// The index of a slot ("{name:min-max}") in the slot list, added if new
+function slotIndex(slots, text) {
+    const [, name, min = '0', max = '1000'] = text.match(new RegExp(SLOT.source));
+    if (Number(min) > Number(max) || Number(max) > MAX_SLOT) {
+        throw new Error(`Bad slot range "${text}" (the most is ${MAX_SLOT})`);
+    }
+    let index = slots.list.findIndex((slot) => slot.name === name && slot.min === Number(min) && slot.max === Number(max));
+    if (index < 0) {
+        index = slots.list.length;
+        slots.list.push({name, 'min': Number(min), 'max': Number(max)});
+    }
+    return index;
+}
+
+
+// A slot placeholder token (negative) - the slot index, and whether the slot starts a word (digits or words) or is
+// attached to text before it ("${amount}" - digits)
+const placeholder = (index, wordStart) => -1 - (2 * index + (wordStart ? 1 : 0));
+
+
+// A SentencePiece-style BPE tokenizer (Hugging Face tokenizer.json with byte fallback). No token spans two words
+// (only runs of spaces merge across a word start), so words are tokenized one at a time, and cached.
 export class Tokenizer {
     constructor(tokenizerJSON) {
         this.vocab = new Map(Object.entries(tokenizerJSON.model.vocab));
         this.ranks = new Map(tokenizerJSON.model.merges.map((merge, rank) => [Array.isArray(merge) ? merge.join(' ') : merge, rank]));
+        this.words = new Map();
     }
 
-    encode(text) {
-        const symbols = Array.from(`\u2581${text.replaceAll(' ', '\u2581')}`);
+    // Tokenize text - a slot ("{name}") in a word is the placeholder token from slotToken(slotText)
+    encode(text, slotToken = null) {
+        return text.split(' ').flatMap((word) => {
+            if (word.includes('{') && slotToken !== null) {
+                return word.split(/(\{[^}]*\})/).flatMap((part, ix, parts) => {
+                    if (part.startsWith('{')) {
+                        return [slotToken(part, ix === 1 && parts[0] === '')];
+                    }
+                    if (part === '') {
+                        return [];
+                    }
+                    return ix === 0 ? this.encodeWord(`\u2581${part}`) : this.encodeWord(part);
+                });
+            }
+            if (!this.words.has(word)) {
+                this.words.set(word, this.encodeWord(`\u2581${word}`));
+            }
+            return this.words.get(word);
+        });
+    }
+
+    encodeWord(word) {
+        const symbols = Array.from(word);
         for (;;) {
             let best = -1;
             let bestRank = Infinity;
@@ -84,30 +226,161 @@ export class Tokenizer {
 }
 
 
+// Build the smallest token graph of token sequences - a trie whose identical endings are merged (Daciuk et al.'s
+// incremental construction from sorted sequences). Returns nodes in an order where parents come before children.
+export function buildGraph(sequences, startToken) {
+    sequences.sort((first, second) => {
+        for (let ix = 0; ix < Math.min(first.tokens.length, second.tokens.length); ix++) {
+            if (first.tokens[ix] !== second.tokens[ix]) {
+                return first.tokens[ix] - second.tokens[ix];
+            }
+        }
+        return first.tokens.length - second.tokens.length;
+    });
+    const nodes = [{'token': startToken, 'end': -1, 'children': new Map()}];
+    const register = new Map();
+    const path = [0];
+    const minimize = (depth) => {
+        while (path.length - 1 > depth) {
+            const id = path.pop();
+            const node = nodes[id];
+            const key = `${node.token}:${node.end}:${[...node.children.values()].join(',')}`;
+            const existing = register.get(key);
+            if (existing === undefined) {
+                register.set(key, id);
+            } else {
+                nodes[path.at(-1)].children.set(node.token, existing);
+                nodes[id] = null;
+            }
+        }
+    };
+    let previous = [];
+    for (const {tokens, command} of sequences) {
+        let common = 0;
+        while (common < tokens.length && common < previous.length && tokens[common] === previous[common]) {
+            common++;
+        }
+        minimize(common);
+        for (let ix = common; ix < tokens.length; ix++) {
+            nodes[path.at(-1)].children.set(tokens[ix], nodes.length);
+            path.push(nodes.length);
+            nodes.push({'token': tokens[ix], 'end': -1, 'children': new Map()});
+        }
+        const last = nodes[path.at(-1)];
+        if (last.end >= 0 && last.end !== command) {
+            throw new Error(`A phrase is in two commands (${last.end} and ${command})`);
+        }
+        last.end = command;
+        previous = tokens;
+    }
+    minimize(0);
+    return orderGraph(nodes.map((node) => node?.token), nodes.map((node) => node?.end), nodes.map((node) => (node === null ? [] : [...node.children.values()])));
+}
+
+
+// Number a graph's nodes reachable from the root so parents come before children (reverse post-order)
+function orderGraph(tokens, ends, children) {
+    const order = [];
+    const visited = new Set();
+    const visit = (id) => {
+        if (!visited.has(id)) {
+            visited.add(id);
+            for (const child of children[id]) {
+                visit(child);
+            }
+            order.push(id);
+        }
+    };
+    visit(0);
+    order.reverse();
+    const index = new Map(order.map((id, ix) => [id, ix]));
+    return {
+        'tokens': order.map((id) => tokens[id]),
+        'ends': order.map((id) => ends[id]),
+        'children': order.map((id) => children[id].map((child) => index.get(child)))
+    };
+}
+
+
+// Replace each slot placeholder node with a copy of its range's number graph (digits, and words when the slot starts a
+// word), whose number ends continue as the placeholder did
+function spliceSlots(graph, slots, tokenizer) {
+    const digitTokens = [...'0123456789'].map((digit) => tokenizer.vocab.get(digit));
+    const space = tokenizer.vocab.get('\u2581');
+    const numberGraphs = new Map();
+    const numberGraph = (token) => {
+        if (!numberGraphs.has(token)) {
+            const index = Math.floor((-token - 1) / 2);
+            const wordStart = (-token - 1) % 2 === 1;
+            const {min, max} = slots[index];
+            const sequences = [];
+            for (let number = min; number <= max; number++) {
+                const digits = [...String(number)].map((digit) => digitTokens[digit]);
+                sequences.push({'tokens': wordStart ? [space, ...digits] : digits, 'command': 0});
+                if (wordStart && number <= MAX_WORDS) {
+                    for (const words of numberWords(number)) {
+                        sequences.push({'tokens': tokenizer.encode(words), 'command': 0});
+                    }
+                }
+            }
+            numberGraphs.set(token, buildGraph(sequences, -1));
+        }
+        return numberGraphs.get(token);
+    };
+    const tokens = [...graph.tokens];
+    const ends = [...graph.ends];
+    const children = graph.children.map((list) => [...list]);
+    const firstDigits = new Map();
+    for (let node = 0; node < graph.tokens.length; node++) {
+        if (graph.tokens[node] < 0) {
+            const number = numberGraph(graph.tokens[node]);
+            const base = tokens.length - 1;
+            for (let ix = 1; ix < number.tokens.length; ix++) {
+                const isEnd = number.ends[ix] >= 0;
+                tokens.push(number.tokens[ix]);
+                ends.push(isEnd ? graph.ends[node] : -1);
+                children.push([...number.children[ix].map((child) => base + child), ...(isEnd ? graph.children[node] : [])]);
+            }
+            firstDigits.set(node, number.children[0].map((child) => base + child));
+        }
+    }
+    for (const list of children) {
+        list.splice(0, list.length, ...list.flatMap((child) => firstDigits.get(child) ?? [child]));
+    }
+    return orderGraph(tokens, ends, children);
+}
+
+
 // Compile a command tree
 export function compileCommands(tree, tokenizer, startToken) {
+    const words = tree.words ?? {};
     const commands = [];
     const addCommands = (nodes, parent) => {
         for (const node of nodes) {
             if (commands.some((command) => command.id === node.id)) {
                 throw new Error(`Duplicate command ID "${node.id}"`);
             }
-            commands.push({'id': node.id, parent, 'phrases': node.phrases});
+            const patterns = [...(node.examples ?? []), ...(node.phrases ?? [])];
+            if (patterns.length === 0) {
+                throw new Error(`Command "${node.id}" has no examples or phrases`);
+            }
+            commands.push({'id': node.id, parent, 'examples': node.examples ?? [], patterns});
             addCommands(node.commands ?? [], node.id);
         }
     };
     addCommands(tree.commands, null);
 
-    // Expand each command's phrases, with the optional site-wide prefixes and suffixes
-    const prefixes = ['', ...(tree.prefixes ?? []).flatMap(expandPhrase)];
-    const suffixes = ['', ...(tree.suffixes ?? []).flatMap(expandPhrase)];
+    // The token graph - each command's phrases (without gaps), with the optional prefixes and suffixes, in sentence
+    // case and title case
+    const withoutGaps = (patterns) => patterns.flatMap((pattern) => expandPhrase(pattern, words)).filter((phrase) => !phrase.split(' ').includes('...'));
+    const prefixes = ['', ...withoutGaps(tree.prefixes ?? [])];
+    const suffixes = ['', ...withoutGaps(tree.suffixes ?? [])];
     const owners = new Map();
-    const tokens = [startToken];
-    const parents = [-1];
-    const ends = [-1];
-    const children = [new Map()];
+    const sequences = [];
+    const slots = {'list': []};
+    const slotToken = (text, wordStart) => placeholder(slotIndex(slots, text), wordStart);
     for (const [commandIndex, command] of commands.entries()) {
-        for (const phrase of command.phrases.flatMap(expandPhrase)) {
+        for (const phrase of withoutGaps(command.patterns)) {
             for (const prefix of prefixes) {
                 for (const suffix of suffixes) {
                     const text = `${prefix} ${phrase} ${suffix}`.trim();
@@ -119,29 +392,18 @@ export function compileCommands(tree, tokenizer, startToken) {
                         continue;
                     }
                     owners.set(key, command.id);
-
-                    // Add the phrase's tokens to the trie, in sentence case and title case
                     const sentenceCase = text[0].toUpperCase() + text.slice(1);
                     const titleCase = text.replace(/(^|\s)(\S)/g, (match, space, char) => space + char.toUpperCase());
                     for (const variant of new Set([sentenceCase, titleCase])) {
-                        let node = 0;
-                        for (const token of tokenizer.encode(variant)) {
-                            if (!children[node].has(token)) {
-                                children[node].set(token, tokens.length);
-                                tokens.push(token);
-                                parents.push(node);
-                                ends.push(-1);
-                                children.push(new Map());
-                            }
-                            node = children[node].get(token);
-                        }
-                        ends[node] = commandIndex;
+                        sequences.push({'tokens': tokenizer.encode(variant, slotToken), 'command': commandIndex});
                     }
                 }
             }
         }
     }
-    // The other-case forms of each trie token ("▁History" for "▁history")
+    const graph = spliceSlots(buildGraph(sequences, startToken), slots.list, tokenizer);
+
+    // The other-case forms of each graph token ("▁History" for "▁history")
     const byLower = new Map();
     for (const [piece, id] of tokenizer.vocab) {
         const lower = piece.toLowerCase();
@@ -149,19 +411,39 @@ export function compileCommands(tree, tokenizer, startToken) {
     }
     const pieces = new Map([...tokenizer.vocab].map(([piece, id]) => [id, piece]));
     const alternatives = {};
-    for (const token of new Set(tokens.slice(1))) {
+    for (const token of new Set(graph.tokens.slice(1))) {
         const others = byLower.get(pieces.get(token).toLowerCase()).filter((id) => id !== token);
         if (others.length > 0) {
             alternatives[token] = others;
         }
     }
-    const endTokens = ['.', '?', '!'].map((piece) => tokenizer.vocab.get(piece));
+
+    // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps
+    const alternation = (patterns, gaps) => patterns.map((pattern) => sequenceRegex(parsePattern(pattern, words), gaps, slots)).join('|');
+    const prefixRegex = (tree.prefixes ?? []).length > 0 ? `(?:${alternation(tree.prefixes, false)})?` : '';
+    const suffixRegex = (tree.suffixes ?? []).length > 0 ? `(?:${alternation(tree.suffixes, false)})?` : '';
+    const textRegex = (patterns, gaps) => `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`;
+
     return {
-        'commands': commands.map(({id, parent, phrases}) => ({id, parent, 'examples': phrases.map((phrase) => expandPhrase(phrase)[0])})),
+        'commands': commands.map(({id, parent, examples, patterns}) => {
+            const exact = textRegex(patterns, false);
+            const loose = textRegex(patterns, true);
+            return {
+                id,
+                parent,
+                ...(exact.includes('(?<s') ? {'slots': true} : {}),
+                'examples': (examples.length > 0 ? examples.map((example) => expandPhrase(example, words)[0])
+                    : patterns.map((pattern) => withoutGaps([pattern])[0]).filter((phrase) => phrase !== undefined))
+                    .map((example) => example.replace(SLOT, (slot, name) => `<${name}>`)),
+                exact,
+                ...(loose === exact ? {} : {loose})
+            };
+        }),
         'phrases': owners.size,
-        'trie': {tokens, parents, ends},
+        'slots': slots.list,
+        graph,
         alternatives,
-        endTokens,
+        'endTokens': ['.', '?', '!'].map((piece) => tokenizer.vocab.get(piece)),
         'commaToken': tokenizer.vocab.get(',')
     };
 }
@@ -172,6 +454,8 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     const tree = JSON.parse(readFileSync(commandsPath, 'utf8'));
     const tokenizer = new Tokenizer(JSON.parse(readFileSync(tokenizerPath, 'utf8')));
     const compiled = compileCommands(tree, tokenizer, 1);
-    writeFileSync(outPath, `// Generated by build/compileCommands.mjs from ${commandsPath.split('/').pop()} - do not edit\nexport default ${JSON.stringify(compiled)};\n`);
-    console.log(`${compiled.commands.length} commands, ${compiled.phrases} phrases, ${compiled.trie.tokens.length} trie nodes`);
+    const source = `// Generated by build/compileCommands.mjs from ${commandsPath.split('/').pop()} - do not edit\nexport default ${JSON.stringify(compiled)};\n`;
+    writeFileSync(outPath, source);
+    console.log(`${compiled.commands.length} commands, ${compiled.phrases} phrases, ${compiled.graph.tokens.length} graph nodes, ` +
+        `${(source.length / 1024).toFixed(0)} KB`);
 }

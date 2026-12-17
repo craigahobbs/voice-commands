@@ -1,0 +1,35 @@
+{
+    "commands": {
+        "bet": [
+            {"phrase": "Bet 50.", "values": {"amount": 50}},
+            {"phrase": "Bet twenty five.", "values": {"amount": 25}},
+            {"phrase": "Wager 200 dollars.", "values": {"amount": 200}},
+            {"phrase": "Put down 15.", "values": {"amount": 15}},
+            {"phrase": "I'll bet 75.", "values": {"amount": 75}},
+            {"phrase": "Raise to 120.", "values": {"amount": 120}},
+            {"phrase": "Bet 7 chips.", "values": {"amount": 7}},
+            {"phrase": "Bet 300 please.", "values": {"amount": 300}}
+        ],
+        "volumeUp": [
+            {"phrase": "Volume up 10.", "values": {"step": 10}},
+            {"phrase": "Turn the volume up by 5.", "values": {"step": 5}},
+            {"phrase": "Turn it up 20.", "values": {"step": 20}},
+            {"phrase": "Sound up 15 percent.", "values": {"step": 15}}
+        ],
+        "volumeDown": [
+            {"phrase": "Volume down 10.", "values": {"step": 10}},
+            {"phrase": "Turn it down by 30.", "values": {"step": 30}},
+            {"phrase": "Quieter by 5.", "values": {"step": 5}}
+        ],
+        "setVolume": [
+            {"phrase": "Set the volume to 7.", "values": {"level": 7}},
+            {"phrase": "Volume to 80.", "values": {"level": 80}},
+            {"phrase": "Change the sound to 45 percent.", "values": {"level": 45}}
+        ],
+        "fold": ["Fold.", "I fold."]
+    },
+    "none": [
+        "I bet you can't do that.", "Turn left at the light.", "It's 50 degrees outside.", "The score was 10 to 7.",
+        "Call me at 5.", "What time is it?", "That was a good game.", "Pass the salt."
+    ]
+}

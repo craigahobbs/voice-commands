@@ -9,6 +9,7 @@ import {join} from 'node:path';
 const [url, wav, seconds] = process.argv.slice(2);
 const expect = process.argv.find((arg) => arg.startsWith('--expect='))?.slice(9).split(',') ?? null;
 const results = [];
+let transcripts = 0;
 const profile = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'chrome-'));
 const port = 9300 + Math.floor(Math.random() * 600);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
@@ -60,9 +61,13 @@ try {
             console.log(`${((Date.now() - start) / 1000).toFixed(1).padStart(5)} s ${JSON.stringify(entry)}`);
             if (entry.event === 'choices') {
                 results.push(entry.acted ? entry.top : '-');
+            } else if (entry.event === 'choice' && entry.source === 'text') {
+                results[results.length - 1] = entry.id;
+            } else if (entry.event === 'transcript') {
+                transcripts++;
             }
         }
-        if (expect !== null && results.length >= expect.length) {
+        if (expect !== null && transcripts >= expect.length) {
             break;
         }
         printed = log.length;

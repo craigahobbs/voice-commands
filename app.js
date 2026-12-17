@@ -1,11 +1,13 @@
-// Demo Bank - a fictional bank site with voice commands (no real accounts or money)
+// Demo Bank - a fictional bank site with voice commands (no real accounts or money). It says what it does, with PicoVox
+// (speech synthesis in the page).
 import {VoiceCommands} from './lib/voice.js';
 import commands from './lib/commands.js';
+import {speak} from 'picovox';
 
 
 const params = new URLSearchParams(location.search);
 const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6)});
-const state = {'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null};
+const state = {'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': 100};
 const log = [];
 globalThis.voiceLog = log;
 
@@ -47,8 +49,8 @@ const pages = {
     },
     'transfer': () => `
         <h1>Transfer money</h1>
-        <div class="card">From <strong>Checking</strong> to <strong>Savings</strong>: <strong>${money(100)}</strong></div>
-        <p>This demo doesn't move money. Say <em>"cancel"</em> or <em>"never mind"</em> to leave.</p>
+        <div class="card">From <strong>Checking</strong> to <strong>Savings</strong>: <strong>${money(state.amount)}</strong></div>
+        <p>This demo doesn't move money. Say an amount - <em>"transfer 50 dollars"</em> - or <em>"cancel"</em> to leave.</p>
         <p><button id="cancel-transfer" type="button" class="secondary">Cancel</button></p>`,
     'settings': () => `
         <h1>Settings</h1>
@@ -70,19 +72,28 @@ function route() {
     return {'page': pages[page] ? page : 'home', 'next': new URLSearchParams(query).get('next')};
 }
 
+// Go to a page (sign in first for a protected page) - returns what to say
+const pageNames = {
+    'home': 'the home page', 'balance': 'your account balance', 'transactions': 'your transactions', 'transfer': 'the transfer page',
+    'settings': 'settings', 'help': 'the voice commands', 'signin': 'sign in'
+};
 function go(page) {
-    const hash = protectedPages.has(page) && !state.signedIn ? `#/signin?next=${page}` : `#/${page}`;
+    const signInFirst = protectedPages.has(page) && !state.signedIn;
+    const hash = signInFirst ? `#/signin?next=${page}` : `#/${page}`;
     if (location.hash === hash) {
         render();
     } else {
         location.hash = hash;
     }
+    return signInFirst ? 'Please sign in first.' : `Going to ${pageNames[page]}.`;
 }
 
 function signIn() {
     state.signedIn = true;
     sessionStorage.setItem('signedIn', 'yes');
-    go(route().next ?? 'balance');
+    const {next} = route();
+    go(next ?? 'balance');
+    return "You're signed in.";
 }
 
 function render() {
@@ -94,7 +105,7 @@ function render() {
     document.getElementById('page').innerHTML = (state.notice ? `<p class="notice">${state.notice}</p>` : '') + pages[page]();
     state.notice = null;
     document.getElementById('account').textContent = state.signedIn ? 'Signed in (demo)' : 'Not signed in';
-    document.getElementById('signin')?.addEventListener('click', signIn);
+    document.getElementById('signin')?.addEventListener('click', () => signIn());
     document.getElementById('cancel-transfer')?.addEventListener('click', () => actions.cancelTransfer());
     for (const button of document.querySelectorAll('[data-filter]')) {
         button.addEventListener('click', () => setFilter(button.dataset.filter));
@@ -113,30 +124,71 @@ function setFilter(filter) {
 }
 
 
-// What each command does
+// What each command does - each returns what to say
 const actions = {
     'home': () => go('home'),
     'balance': () => go('balance'),
     'transactions': () => go('transactions'),
-    'deposits': () => setFilter('deposits'),
-    'withdrawals': () => setFilter('withdrawals'),
-    'allTransactions': () => setFilter('all'),
-    'transfer': () => go('transfer'),
+    'deposits': () => {
+        setFilter('deposits');
+        return 'Showing only deposits.';
+    },
+    'withdrawals': () => {
+        setFilter('withdrawals');
+        return 'Showing only withdrawals.';
+    },
+    'allTransactions': () => {
+        setFilter('all');
+        return 'Showing all transactions.';
+    },
+    'transfer': ({amount}) => {
+        if (amount !== undefined) {
+            state.amount = amount;
+        }
+        const said = go('transfer');
+        return state.signedIn && amount !== undefined ? `Transfer ${amount} dollars to savings.` : said;
+    },
     'cancelTransfer': () => {
         state.notice = 'Transfer canceled.';
         go('home');
+        return 'Transfer canceled.';
     },
     'settings': () => go('settings'),
-    'help': () => go('help'),
+    'help': () => {
+        go('help');
+        return 'Here is what you can say.';
+    },
     'signIn': () => (route().page === 'signin' ? signIn() : go('signin')),
     'signOut': () => {
         state.signedIn = false;
         sessionStorage.removeItem('signedIn');
         state.notice = 'Signed out.';
         go('home');
+        return 'Signed out. Goodbye!';
     },
-    'stopListening': () => voice.stop()
+    'stopListening': () => {
+        say('Turning off voice commands.').finally(() => voice.stop());
+        return null;
+    }
 };
+
+
+// Say something - the site's voice, PicoVox's female voice - while the voice commands ignore the microphone. Keep it
+// short: the next command waits until it's said.
+let speechContext = null;
+let speech = null;
+function say(text) {
+    document.getElementById('said').textContent = text;
+    log.push({'event': 'said', text});
+    if (!document.getElementById('speak').checked) {
+        return Promise.resolve();
+    }
+    speech?.stop();
+    speechContext ??= new AudioContext({'sampleRate': 24000});
+    speech = speak(text, {'voice': 'female', 'context': speechContext});
+    voice.hold(speech.finished);
+    return speech.finished.catch((error) => log.push({'event': 'error', 'message': `speech: ${error.message}`}));
+}
 
 
 // The voice panel
@@ -146,7 +198,16 @@ const threshold = document.getElementById('threshold');
 const pct = (value) => `${Math.round(100 * value)}%`;
 let speechEnded = 0;
 
-toggle.addEventListener('click', () => (voice.listening ? voice.stop() : voice.start()));
+toggle.addEventListener('click', () => {
+    // Make the speech audio context in the click, so the browser lets it play later
+    speechContext ??= new AudioContext({'sampleRate': 24000});
+    speechContext.resume();
+    if (voice.listening) {
+        voice.stop();
+    } else {
+        voice.start();
+    }
+});
 threshold.addEventListener('input', () => {
     voice.minChoice = Number(threshold.value);
     document.getElementById('threshold-value').textContent = pct(voice.minChoice);
@@ -213,8 +274,17 @@ voice.addEventListener('choices', ({detail}) => {
     log.push({'event': 'choices', 'top': top?.id, 'probability': top?.probability, 'none': detail.none, 'ms': detail.ms, 'rows': detail.rows, 'seconds': detail.seconds, acted});
 });
 voice.addEventListener('choice', ({detail}) => {
-    log.push({'event': 'choice', 'id': detail.id});
-    actions[detail.id]();
+    log.push({'event': 'choice', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    if (detail.source === 'text') {
+        const item = document.getElementById('history').firstElementChild;
+        if (item) {
+            item.textContent = `${detail.id} (matched the words "${detail.text}")`;
+        }
+    }
+    const said = actions[detail.id](detail.values);
+    if (said !== null) {
+        say(said);
+    }
 });
 voice.addEventListener('transcript', ({detail}) => {
     document.getElementById('heard').textContent = `"${detail.text}"`;

@@ -2,21 +2,13 @@
 // usage: node test/probe.mjs [--context=<command ID>] [--voices=all|<name>,...] [--boost=100] "<phrase>"...
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {CommandChooser} from '../lib/chooser.js';
+import {VOICES} from './voices.mjs';
 import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import commands from '../lib/commands.js';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {readWav} from './wav.mjs';
 import {tmpdir} from 'node:os';
-
-// The regular (not novelty) English voices
-export const VOICES = [
-    'Aman (English (India))', 'Daniel (English (UK))', 'Eddy (English (UK))', 'Eddy (English (US))', 'Flo (English (UK))',
-    'Flo (English (US))', 'Fred', 'Grandma (English (UK))', 'Grandma (English (US))', 'Grandpa (English (UK))',
-    'Grandpa (English (US))', 'Junior', 'Karen', 'Kathy', 'Moira (English (Ireland))', 'Ralph', 'Reed (English (UK))',
-    'Reed (English (US))', 'Rishi', 'Rocko (English (UK))', 'Rocko (English (US))', 'Samantha (English (US))',
-    'Sandy (English (UK))', 'Sandy (English (US))', 'Shelley (English (UK))', 'Shelley (English (US))', 'Tara', 'Tessa'
-];
 
 const root = new URL('..', import.meta.url).pathname;
 const options = Object.fromEntries(process.argv.slice(2).filter((arg) => arg.startsWith('--')).map((arg) => arg.slice(2).split('=')));

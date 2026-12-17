@@ -34,8 +34,14 @@ lib/commands.js: commands.json build/compileCommands.mjs $(DOWNLOAD)/tokenizer.j
 
 
 .PHONY: run
-run: model commands
+run: model commands node_modules
 	python3 -m http.server $(PORT) --bind 127.0.0.1
+
+
+# PicoVox - the demo's speech
+node_modules: package.json
+	npm install --no-audit --no-fund
+	touch $@
 
 
 .PHONY: eval
@@ -51,7 +57,7 @@ test/audio/.done: test/cases.json test/makeAudio.sh
 .PHONY: browser-test
 browser-test: model commands test/session/session.wav
 	python3 -m http.server $(PORT) --bind 127.0.0.1 > /dev/null 2>&1 & SERVER=$$!; sleep 1; \
-	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 60 \
+	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 120 \
 		--expect=balance,signIn,transactions,deposits,-,transfer,cancelTransfer,signOut; \
 	STATUS=$$?; kill $$SERVER; exit $$STATUS
 
@@ -75,4 +81,4 @@ test/reference/reference.json: test/reference.py
 
 .PHONY: clean
 clean:
-	rm -rf $(DOWNLOAD) model lib/commands.js test/audio test/session test/reference
+	rm -rf $(DOWNLOAD) model lib/commands.js node_modules test/audio test/session test/reference test/cache

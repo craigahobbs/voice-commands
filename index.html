@@ -26,6 +26,8 @@
             <p id="voice-status" class="status">Off. Speech is recognized in this page - no audio leaves your computer.</p>
             <div class="meter" aria-hidden="true"><div id="voice-level"></div></div>
             <p id="voice-noise" class="timing"></p>
+            <label class="speak"><input id="speak" type="checkbox" checked> Speak responses</label>
+            <p id="said" class="said"></p>
             <label id="microphone-choice" class="microphone" hidden>
                 Microphone <select id="microphone"></select>
             </label>
@@ -49,6 +51,7 @@
             </section>
         </aside>
     </div>
+    <script type="importmap">{"imports": {"picovox": "./node_modules/picovox/lib/index.js"}}</script>
     <script type="module" src="app.js"></script>
 </body>
 </html>

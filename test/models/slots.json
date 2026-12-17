@@ -1,0 +1,23 @@
+{
+    "words": {
+        "volume": "(volume | sound)"
+    },
+    "prefixes": ["please", "(can | could) you [please]"],
+    "suffixes": ["please"],
+    "commands": [
+        {"id": "bet", "description": "place a bet of an amount", "examples": ["bet {amount:1-500}"], "phrases": [
+            "(bet | wager | put [down]) {amount:1-500} [dollars | bucks | chips]", "bet ${amount:1-500}",
+            "I('ll | will) bet {amount:1-500}", "raise [it] [to | by] {amount:1-500}"
+        ]},
+        {"id": "volumeUp", "description": "turn the volume up by a step", "examples": ["volume up {step:1-100}"], "phrases": [
+            "[turn] [the] <volume> up [by] {step:1-100} [percent]", "turn it up [by] {step:1-100}", "louder by {step:1-100}"
+        ]},
+        {"id": "volumeDown", "description": "turn the volume down by a step", "examples": ["volume down {step:1-100}"], "phrases": [
+            "[turn] [the] <volume> down [by] {step:1-100} [percent]", "turn it down [by] {step:1-100}", "quieter by {step:1-100}"
+        ]},
+        {"id": "setVolume", "description": "set the volume to a level", "examples": ["set the volume to {level:0-100}"], "phrases": [
+            "(set | change) [the] <volume> to {level:0-100} [percent]", "<volume> to {level:0-100} [percent]"
+        ]},
+        {"id": "fold", "description": "fold the hand", "examples": ["fold"], "phrases": ["I fold", "fold [my hand]"]}
+    ]
+}

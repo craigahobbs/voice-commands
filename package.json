@@ -1,0 +1,10 @@
+{
+    "private": true,
+    "type": "module",
+    "name": "voice-commands",
+    "description": "Voice commands for static web sites - speech recognition in the page, in plain JavaScript",
+    "license": "MIT",
+    "dependencies": {
+        "picovox": "~2.0"
+    }
+}
