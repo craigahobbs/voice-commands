@@ -158,6 +158,24 @@ voice.addEventListener('state', ({detail}) => {
     status.textContent = detail.message;
     toggle.textContent = detail.state === 'off' ? 'Turn on voice' : 'Turn off voice';
     log.push({'event': 'state', ...detail});
+    if (detail.state === 'listening') {
+        showMicrophones(detail.deviceId);
+    }
+});
+
+// The microphone choice - shown once the page has microphone permission (the browser's names come with it)
+const microphoneChoice = document.getElementById('microphone-choice');
+const microphoneSelect = document.getElementById('microphone');
+async function showMicrophones(deviceId) {
+    const microphones = await VoiceCommands.microphones();
+    microphoneSelect.replaceChildren(...microphones.map((microphone) => new Option(microphone.label || 'Microphone', microphone.deviceId)));
+    microphoneSelect.value = deviceId;
+    microphoneChoice.hidden = microphones.length === 0;
+}
+microphoneSelect.addEventListener('change', () => {
+    voice.deviceId = microphoneSelect.value;
+    voice.stop();
+    voice.start();
 });
 voice.addEventListener('progress', ({detail}) => {
     status.textContent = `Loading the speech model: ${(detail.loaded / 1e6).toFixed(0)}${detail.total ? ` of ${(detail.total / 1e6).toFixed(0)}` : ''} MB`;
@@ -173,6 +191,7 @@ voice.addEventListener('level', ({detail}) => {
     const level = document.getElementById('voice-level');
     level.style.width = `${Math.max(0, Math.min(100, (detail.level + 70) * 1.6))}%`;
     level.classList.toggle('speaking', detail.speaking);
+    document.getElementById('voice-noise').textContent = `level ${detail.level.toFixed(0)} dB, noise floor ${detail.noise.toFixed(0)} dB${detail.speaking ? ', hearing speech' : ''}`;
 });
 voice.addEventListener('speech', () => {
     document.getElementById('heard').textContent = 'Listening…';

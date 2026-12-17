@@ -31,6 +31,8 @@ button.secondary { background: #fff; color: var(--accent); }
 #voice-level.speaking { background: var(--good); }
 .threshold { display: block; margin-top: 12px; }
 .threshold input { width: 100%; }
+.microphone { display: block; margin-top: 12px; }
+.microphone select { width: 100%; margin-top: 4px; }
 .heard { font-style: italic; }
 #choices { width: 100%; border-collapse: collapse; }
 #choices td { padding: 2px 4px; }
