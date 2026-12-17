@@ -1,0 +1,29 @@
+{
+    "prefixes": ["please", "(can | could) you [please]", "now"],
+    "suffixes": ["please", "now", "for me"],
+    "commands": [
+        {"id": "home", "phrases": ["go [back] home", "go [back] to the (home | start) page", "home page", "start over"]},
+        {"id": "balance", "phrases": [
+            "show [me] my [account] balance", "(what's | what is) my [account] balance", "check my balance",
+            "how much money do I have", "[my] account balance", "how much is in my account"
+        ]},
+        {"id": "transactions", "phrases": [
+            "show [me] my [recent] transactions", "[show] [my] transaction history", "what did I spend money on",
+            "show [me] my statement"
+        ], "commands": [
+            {"id": "deposits", "phrases": ["show [me] [only] [the] deposits", "only [the] deposits", "[show] money coming in"]},
+            {"id": "withdrawals", "phrases": [
+                "show [me] [only] [the] withdrawals", "only [the] withdrawals", "[show] money going out", "show [me] [my] spending"
+            ]},
+            {"id": "allTransactions", "phrases": ["show [me] all [the] transactions", "show everything", "clear the filter"]}
+        ]},
+        {"id": "transfer", "phrases": ["(transfer | move | send) [some] money", "make a transfer", "transfer"], "commands": [
+            {"id": "cancelTransfer", "phrases": ["cancel [the transfer]", "never mind"]}
+        ]},
+        {"id": "settings", "phrases": ["(open | go to | show [me]) [the] settings", "settings", "change my settings"]},
+        {"id": "help", "phrases": ["help", "what can I say", "what can you do", "show [me] the commands"]},
+        {"id": "signIn", "phrases": ["(sign | log) [me] in"]},
+        {"id": "signOut", "phrases": ["(sign | log) [me] out", "logout"]},
+        {"id": "stopListening", "phrases": ["stop listening", "turn off voice [commands]"]}
+    ]
+}

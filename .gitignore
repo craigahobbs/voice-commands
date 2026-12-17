@@ -1,0 +1,9 @@
+# Built by make (see README.md)
+/build/download/
+/model/
+/lib/commands.js
+/test/audio/
+/test/session/
+/test/reference/
+.DS_Store
+__pycache__/

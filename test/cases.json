@@ -1,0 +1,24 @@
+{
+    "grammar": [
+        ["Show me my account balance.", "balance"], ["What's my balance?", "balance"], ["How much money do I have?", "balance"],
+        ["Please show my transactions.", "transactions"], ["Transaction history.", "transactions"], ["Go home.", "home"],
+        ["Go back to the start page.", "home"], ["Transfer money.", "transfer"], ["Send some money, please.", "transfer"],
+        ["Open the settings.", "settings"], ["Help.", "help"], ["What can I say?", "help"], ["Sign in.", "signIn"],
+        ["Log me out.", "signOut"], ["Stop listening.", "stopListening"], ["Turn off voice commands.", "stopListening"],
+        ["Show only deposits.", "deposits", "transactions"], ["Money going out.", "withdrawals", "transactions"],
+        ["Show everything.", "allTransactions", "transactions"], ["Cancel the transfer.", "cancelTransfer", "transfer"],
+        ["Never mind.", "cancelTransfer", "transfer"]
+    ],
+    "paraphrase": [
+        ["Take me to my balance.", "balance"], ["I'd like to see my recent purchases.", "transactions"],
+        ["Bring me back to the main page.", "home"], ["I need to wire some money.", "transfer"],
+        ["Where are my preferences?", "settings"], ["Show me what I've spent.", "transactions"]
+    ],
+    "offTopic": [
+        ["What's the weather like today?"], ["I'll call you back in a few minutes."], ["Can you pass me the salt?"],
+        ["The meeting starts at three o'clock."], ["Turn up the music."], ["Where did I put my keys?"],
+        ["Let's get pizza tonight."], ["My balance is off since I hurt my ankle."], ["Show me the money."],
+        ["I have to go home early today."], ["Help yourself to some cookies."], ["Sign the letter in blue ink."],
+        ["Stop it, that tickles."], ["That deposit was my paycheck.", null, "transactions"], ["Hmm, let me think."]
+    ]
+}

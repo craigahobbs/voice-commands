@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Demo Bank - voice commands</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="#/home">Demo Bank</a>
+        <nav>
+            <a href="#/balance">Balance</a>
+            <a href="#/transactions">Transactions</a>
+            <a href="#/transfer">Transfer</a>
+            <a href="#/settings">Settings</a>
+            <a href="#/help">Help</a>
+        </nav>
+        <span id="account"></span>
+    </header>
+    <div class="layout">
+        <main id="page"></main>
+        <aside id="voice">
+            <h2>Voice commands</h2>
+            <button id="voice-toggle" type="button">Turn on voice</button>
+            <p id="voice-status" class="status">Off. Speech is recognized in this page - no audio leaves your computer.</p>
+            <div class="meter" aria-hidden="true"><div id="voice-level"></div></div>
+            <label class="threshold">
+                Act when a command is at least <output id="threshold-value">60%</output> likely
+                <input id="threshold" type="range" min="0.3" max="0.95" step="0.05" value="0.6">
+            </label>
+            <section>
+                <h3>Last utterance</h3>
+                <p id="heard" class="heard">-</p>
+                <table id="choices"></table>
+                <p id="timing" class="timing"></p>
+            </section>
+            <section>
+                <h3>You can say</h3>
+                <ul id="say"></ul>
+            </section>
+            <section>
+                <h3>History</h3>
+                <ol id="history"></ol>
+            </section>
+        </aside>
+    </div>
+    <script type="module" src="app.js"></script>
+</body>
+</html>
