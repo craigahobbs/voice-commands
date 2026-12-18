@@ -98,15 +98,15 @@
             "move money to savings",
             "I want to transfer money to my savings",
             {"phrase": "transfer 50 dollars", "values": {"amount": 50}},
-            {"phrase": "move 200 dollars to savings", "values": {"amount": 200}},
+            {"phrase": "move 200 dollars to savings", "values": {"amount": 200, "payee": "Savings"}},
             {"phrase": "put 100 dollars in savings", "values": {"amount": 100}},
-            {"phrase": "transfer $25 to savings", "values": {"amount": 25}},
-            {"phrase": "can you transfer 500 dollars to my savings account", "values": {"amount": 500}},
-            {"phrase": "send 75 dollars to savings", "values": {"amount": 75}},
+            {"phrase": "transfer $25 to savings", "values": {"amount": 25, "payee": "Savings"}},
+            {"phrase": "can you transfer 500 dollars to my savings account", "values": {"amount": 500, "payee": "Savings"}},
+            {"phrase": "send 75 dollars to savings", "values": {"amount": 75, "payee": "Savings"}},
             "transfer funds",
             {"phrase": "I'd like to save 300 dollars", "values": {"amount": 300}},
             {"phrase": "transfer one thousand dollars", "values": {"amount": 1000}},
-            {"phrase": "transfer 2,500 dollars to savings", "values": {"amount": 2500}},
+            {"phrase": "transfer 2,500 dollars to savings", "values": {"amount": 2500, "payee": "Savings"}},
             {"phrase": "Transfer 500 dollars to Mom.", "values": {"amount": 500, "payee": "Mom"}},
             {"phrase": "send $40 to my dad", "values": {"amount": 40, "payee": "Dad"}},
             {"phrase": "pay the landlord 1,200 dollars", "values": {"amount": 1200, "payee": "Landlord"}},
@@ -232,6 +232,23 @@
             "enable the intro",
             "introduce yourself when you start",
             "I want the introduction"
+        ],
+        "shortReplies": [
+            "be brief",
+            "keep it short",
+            "shorter answers please",
+            "you talk too much",
+            "use short replies",
+            "talk less",
+            "can you keep your answers short"
+        ],
+        "normalReplies": [
+            "normal replies",
+            "talk more",
+            "turn off short replies",
+            "longer answers please",
+            "go back to normal answers",
+            "use regular responses"
         ]
     },
     "none": [

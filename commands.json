@@ -196,6 +196,23 @@
             "(introduce yourself | greet me | say hello) (when you start | when voice turns on | next time)",
             "(start | go back to) (introducing yourself | greeting me)",
             "I (want | like) the (introduction | intro | greeting)"
+        ]},
+        {"id": "shortReplies", "description": "make the voice assistant's spoken replies short", "examples": ["be brief"], "phrases": [
+            "(be | keep it) (brief | short)",
+            "(use | give me | turn on | enable | switch to) (short | shorter | brief) (replies | answers | responses | mode)",
+            "(short | shorter | brief) (replies | answers | responses)",
+            "(talk | say) less",
+            "(less | fewer) words",
+            "you talk too much",
+            "(keep | make) (it | your answers | your replies) (short | shorter | brief)"
+        ]},
+        {"id": "normalReplies", "description": "make the voice assistant's spoken replies normal again, not short", "examples": ["normal replies"], "phrases": [
+            "(use | give me | switch to) (normal | full | longer | regular) (replies | answers | responses)",
+            "(normal | full | longer | regular) (replies | answers | responses)",
+            "(turn off | disable | stop) (short | brief) (replies | answers | responses | mode)",
+            "(talk | say) more",
+            "(go back to | back to) (normal | full | regular) (replies | answers | responses)",
+            "you can (talk | say) more"
         ]}
     ]
 }

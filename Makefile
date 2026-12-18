@@ -7,10 +7,11 @@ PYTHON ?= python3
 
 .PHONY: help
 help:
-	@echo 'usage: make [model] [commands] [run] [validate] [heldout] [browser-test] [reference-check] [clean]'
+	@echo 'usage: make [model] [commands] [run] [test] [validate] [heldout] [browser-test] [reference-check] [clean]'
 	@echo '  model            - download Moonshine streaming tiny and build the int8 model files'
 	@echo '  commands         - compile commands.json to lib/commands.js'
 	@echo '  run              - serve the demo at http://localhost:$(PORT) (PORT=...)'
+	@echo '  test             - run the unit tests (the responses, and the demo responses check)'
 	@echo '  validate         - validate the match model with the dev cases, spoken by 8 macOS voices'
 	@echo '  heldout          - measure the match model on the held-out cases, spoken by 28 macOS voices'
 	@echo '  browser-test     - run a scripted session in headless Chrome (macOS)'
@@ -43,6 +44,11 @@ run: model commands node_modules
 node_modules: package.json
 	npm install --no-audit --no-fund
 	touch $@
+
+
+.PHONY: test
+test: node_modules
+	node --test test/testResponses.mjs
 
 
 .PHONY: validate

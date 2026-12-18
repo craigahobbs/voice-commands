@@ -454,8 +454,14 @@ export function compileCommands(tree, tokenizer, startToken) {
         }
     }
 
-    // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps
-    const alternation = (patterns, gaps) => patterns.map((pattern) => sequenceRegex(parsePattern(pattern, words), gaps, slots)).join('|');
+    // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps. The patterns
+    // with the most slots come first: when two give the same words ("to savings" and "to {payee}"), the first match has
+    // the most values.
+    const slotCount = (regex) => new Set([...regex.matchAll(/\(\?<([sl]\d+)/g)].map((match) => match[1])).size;
+    const alternation = (patterns, gaps) => patterns.map((pattern) => sequenceRegex(parsePattern(pattern, words), gaps, slots))
+        .map((regex, index) => ({regex, index, 'count': slotCount(regex)}))
+        .sort((one, two) => two.count - one.count || one.index - two.index)
+        .map(({regex}) => regex).join('|');
     const prefixRegex = (tree.prefixes ?? []).length > 0 ? `(?:${alternation(tree.prefixes, false)})?` : '';
     const suffixRegex = (tree.suffixes ?? []).length > 0 ? `(?:${alternation(tree.suffixes, false)})?` : '';
     const textRegex = (patterns, gaps) => `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`;

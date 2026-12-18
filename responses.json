@@ -1,0 +1,59 @@
+{
+    "speech": {"voice": "female"},
+    "responses": {
+        "intro": "Hi, I'm Demo Bank's voice assistant. How can I help?",
+        "going": "Going to {page}.",
+        "signInFirst": "Please sign in first.",
+        "signedIn": "You're signed in.",
+        "deposits": "Showing only deposits.",
+        "withdrawals": "Showing only withdrawals.",
+        "allTransactions": "Showing all transactions.",
+        "transferTo": "Transfer {amount} dollars to {payee}.",
+        "transferToSavings": "Transfer {amount} dollars to savings.",
+        "cancelTransfer": "Transfer canceled.",
+        "help": "Here is what you can say.",
+        "signOut": "Signed out. Goodbye!",
+        "stopListening": "Turning off voice commands.",
+        "weather": "In {city}, it's {degrees} degrees and {sky}. High {high}, low {low}.",
+        "weatherHere": "It's {degrees} degrees and {sky}. High {high}, low {low}.",
+        "weatherNoLocation": "I need your location for the weather.",
+        "weatherError": "Sorry, I couldn't get the weather.",
+        "introOff": "Okay, I won't introduce myself.",
+        "introOn": "Okay, I'll introduce myself when voice turns on.",
+        "shortReplies": "Okay, I'll keep it short.",
+        "normalReplies": "Okay, I'll say more."
+    },
+    "styles": [
+        {"id": "short", "description": "Short replies", "speech": {"rate": 1.1}, "responses": {
+            "intro": "Listening.",
+            "going": "{page}.",
+            "signInFirst": "Sign in first.",
+            "signedIn": "Signed in.",
+            "deposits": "Deposits.",
+            "withdrawals": "Withdrawals.",
+            "allTransactions": "All transactions.",
+            "transferTo": "{amount} dollars to {payee}.",
+            "transferToSavings": "{amount} dollars to savings.",
+            "cancelTransfer": "Canceled.",
+            "help": "Here you go.",
+            "signOut": "Signed out.",
+            "stopListening": "Voice off.",
+            "weather": "{city}: {degrees} and {sky}.",
+            "weatherHere": "{degrees} and {sky}.",
+            "weatherNoLocation": "I need your location.",
+            "introOff": "Okay.",
+            "introOn": "Okay.",
+            "shortReplies": "Okay."
+        }},
+        {"id": "holidays", "description": "Winter holidays, December 15 to January 2", "from": "12-15", "to": "01-02", "responses": {
+            "intro": [
+                "Happy holidays! I'm Demo Bank's voice assistant. How can I help?",
+                "Season's greetings! I'm Demo Bank's voice assistant. What can I do for you?"
+            ],
+            "signOut": ["Signed out. Happy holidays!", "Signed out. Enjoy the holidays!"]
+        }},
+        {"id": "saveMore", "description": "Save More Month, January 2027 (a campaign)", "from": "2027-01-01", "to": "2027-01-31", "responses": {
+            "transferToSavings": "Transfer {amount} dollars to savings. Happy Save More Month!"
+        }}
+    ]
+}

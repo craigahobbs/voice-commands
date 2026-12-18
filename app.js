@@ -1,7 +1,9 @@
 // Demo Bank - a fictional bank site with voice commands (no real accounts or money). It says what it does, with PicoVox
 // (speech synthesis in the page).
 import {VoiceCommands} from './lib/voice.js';
+import {Responses} from './lib/responses.js';
 import commands from './lib/commands.js';
+import responsesModel from './responses.json' with {'type': 'json'};
 import {speak} from 'picovox';
 
 
@@ -9,8 +11,15 @@ const params = new URLSearchParams(location.search);
 const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6)});
 const state = {
     'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': 100, 'payee': 'Savings',
-    'intro': localStorage.getItem('voiceIntro') !== 'off', 'weather': null
+    'intro': localStorage.getItem('voiceIntro') !== 'off', 'short': localStorage.getItem('voiceReplies') === 'short', 'weather': null
 };
+
+// What the site says (responses.json) - in the styles on now. ?style=id turns a style on, and ?date=2027-01-15 says
+// things as they'll be said that day (to preview a campaign).
+const responses = new Responses(responsesModel, {'date': params.has('date') ? new Date(`${params.get('date')}T12:00`) : null});
+const chosenStyles = () => [...(params.get('style')?.split(',') ?? []), ...(state.short ? ['short'] : [])];
+responses.styles = chosenStyles();
+const reply = (key, values) => responses.text(key, values);
 const log = [];
 globalThis.voiceLog = log;
 
@@ -61,7 +70,10 @@ const pages = {
         <p><label><input type="checkbox" checked> Paperless statements</label></p>
         <p><label><input type="checkbox"> Text me about large withdrawals</label></p>
         <p><label><input id="intro-setting" type="checkbox"${state.intro ? ' checked' : ''}> The voice assistant introduces herself when
-            voice turns on</label> - or say <em>"turn off the introduction"</em></p>`,
+            voice turns on</label> - or say <em>"turn off the introduction"</em></p>
+        <p><label><input id="short-setting" type="checkbox"${state.short ? ' checked' : ''}> Short replies</label> - or say
+            <em>"be brief"</em></p>
+        <p class="timing">Reply styles on now: ${responses.active().map((id) => responses.style(id).description).join('; ') || 'none'}</p>`,
     'weather': () => `
         <h1>Weather</h1>
         ${state.weather === null ? '<p>Getting the weather...</p>' : `<div class="card">${state.weather.text}</div>`}
@@ -97,7 +109,7 @@ function go(page) {
     } else {
         location.hash = hash;
     }
-    return signInFirst ? 'Please sign in first.' : `Going to ${pageNames[page]}.`;
+    return signInFirst ? reply('signInFirst') : reply('going', {'page': pageNames[page]});
 }
 
 function signIn() {
@@ -105,7 +117,7 @@ function signIn() {
     sessionStorage.setItem('signedIn', 'yes');
     const {next} = route();
     go(next ?? 'balance');
-    return "You're signed in.";
+    return reply('signedIn');
 }
 
 function render() {
@@ -120,6 +132,7 @@ function render() {
     document.getElementById('signin')?.addEventListener('click', () => signIn());
     document.getElementById('cancel-transfer')?.addEventListener('click', () => actions.cancelTransfer());
     document.getElementById('intro-setting')?.addEventListener('change', (event) => setIntro(event.target.checked));
+    document.getElementById('short-setting')?.addEventListener('change', (event) => setShort(event.target.checked));
     for (const button of document.querySelectorAll('[data-filter]')) {
         button.addEventListener('click', () => setFilter(button.dataset.filter));
     }
@@ -144,34 +157,35 @@ const actions = {
     'transactions': () => go('transactions'),
     'deposits': () => {
         setFilter('deposits');
-        return 'Showing only deposits.';
+        return reply('deposits');
     },
     'withdrawals': () => {
         setFilter('withdrawals');
-        return 'Showing only withdrawals.';
+        return reply('withdrawals');
     },
     'allTransactions': () => {
         setFilter('all');
-        return 'Showing all transactions.';
+        return reply('allTransactions');
     },
     'transfer': ({amount, payee}) => {
+        // An amount without a payee is to savings, the default ("put 100 dollars in savings", "transfer 50 dollars")
         state.amount = amount ?? state.amount;
-        state.payee = payee ?? state.payee;
+        state.payee = payee ?? (amount === undefined ? state.payee : 'Savings');
         const said = go('transfer');
         if (!state.signedIn || (amount === undefined && payee === undefined)) {
             return said;
         }
-        return `Transfer ${amount ?? state.amount} dollars to ${state.payee === 'Savings' ? 'savings' : state.payee}.`;
+        return reply(state.payee === 'Savings' ? 'transferToSavings' : 'transferTo', {'amount': state.amount, 'payee': state.payee});
     },
     'cancelTransfer': () => {
         state.notice = 'Transfer canceled.';
         go('home');
-        return 'Transfer canceled.';
+        return reply('cancelTransfer');
     },
     'settings': () => go('settings'),
     'help': () => {
         go('help');
-        return 'Here is what you can say.';
+        return reply('help');
     },
     'signIn': () => (route().page === 'signin' ? signIn() : go('signin')),
     'signOut': () => {
@@ -179,10 +193,10 @@ const actions = {
         sessionStorage.removeItem('signedIn');
         state.notice = 'Signed out.';
         go('home');
-        return 'Signed out. Goodbye!';
+        return reply('signOut');
     },
     'stopListening': () => {
-        say('Turning off voice commands.').finally(() => voice.stop());
+        say(reply('stopListening')).finally(() => voice.stop());
         return null;
     },
     'weather': async () => {
@@ -191,26 +205,46 @@ const actions = {
         try {
             state.weather = await weatherReport();
         } catch (error) {
-            state.weather = {'text': `Sorry, I couldn't get the weather: ${error.message}`};
+            state.weather = {
+                'said': reply(error.noLocation ? 'weatherNoLocation' : 'weatherError'),
+                'text': `Sorry, I couldn't get the weather: ${error.message}`
+            };
         }
         render();
-        return state.weather.said ?? state.weather.text;
+        return state.weather.said;
     },
     'introOff': () => {
         setIntro(false);
-        return "Okay, I won't introduce myself.";
+        return reply('introOff');
     },
     'introOn': () => {
         setIntro(true);
-        return "Okay, I'll introduce myself when voice turns on.";
+        return reply('introOn');
+    },
+    'shortReplies': () => {
+        setShort(true);
+        return reply('shortReplies');
+    },
+    'normalReplies': () => {
+        setShort(false);
+        return reply('normalReplies');
     }
 };
 
 
-// The introduction setting
+// The settings - the introduction, and short replies
 function setIntro(intro) {
     state.intro = intro;
     localStorage.setItem('voiceIntro', intro ? 'on' : 'off');
+    if (route().page === 'settings') {
+        render();
+    }
+}
+
+function setShort(short) {
+    state.short = short;
+    localStorage.setItem('voiceReplies', short ? 'short' : 'normal');
+    responses.styles = chosenStyles();
     if (route().page === 'settings') {
         render();
     }
@@ -228,7 +262,8 @@ const WEATHER_CODES = {
 };
 async function weatherReport() {
     const position = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('I need your location.')), {'maximumAge': 600000, 'timeout': 15000});
+        const noLocation = (error) => reject(Object.assign(new Error(error.message || 'no location'), {'noLocation': true}));
+        navigator.geolocation.getCurrentPosition(resolve, noLocation, {'maximumAge': 600000, 'timeout': 15000});
     });
     const fahrenheit = /-(US|LR|MM)$/.test(navigator.language);
     const latitude = position.coords.latitude.toFixed(1);
@@ -245,15 +280,16 @@ async function weatherReport() {
     }
     const {current, daily} = await response.json();
     const {city, region} = await place;
-    const degrees = (value) => `${Math.round(value)}`;
-    const rain = daily.precipitation_probability_max[0];
-    const conditions = `${degrees(current.temperature_2m)} degrees and ${WEATHER_CODES[current.weather_code] ?? 'mixed'}`;
-    const range = `high ${degrees(daily.temperature_2m_max[0])}, low ${degrees(daily.temperature_2m_min[0])}`;
+    const values = {
+        city, 'degrees': Math.round(current.temperature_2m), 'sky': WEATHER_CODES[current.weather_code] ?? 'mixed',
+        'high': Math.round(daily.temperature_2m_max[0]), 'low': Math.round(daily.temperature_2m_min[0])
+    };
     return {
         // Spoken short - the page shows it all
-        'said': `${city ? `In ${city}, it's` : "It's"} ${conditions}. ${range[0].toUpperCase()}${range.slice(1)}.`,
-        'text': `${city ? `<strong>${[city, region].filter(Boolean).join(', ')}</strong>: ` : ''}${conditions}; ${range}, ` +
-            `${rain} percent chance of rain, wind ${degrees(current.wind_speed_10m)} ${fahrenheit ? 'mph' : 'km/h'}.`
+        'said': reply(city ? 'weather' : 'weatherHere', values),
+        'text': `${city ? `<strong>${[city, region].filter(Boolean).join(', ')}</strong>: ` : ''}${values.degrees} degrees and ${values.sky}; ` +
+            `high ${values.high}, low ${values.low}, ${daily.precipitation_probability_max[0]} percent chance of rain, ` +
+            `wind ${Math.round(current.wind_speed_10m)} ${fahrenheit ? 'mph' : 'km/h'}.`
     };
 }
 
@@ -288,7 +324,7 @@ function say(text) {
     }
     speech?.stop();
     speechContext ??= new AudioContext({'sampleRate': 24000});
-    speech = speak(text, {'voice': 'female', 'context': speechContext});
+    speech = speak(text, {...responses.speech(), 'context': speechContext});
     voice.hold(speech.finished);
     return speech.finished.catch((error) => log.push({'event': 'error', 'message': `speech: ${error.message}`}));
 }
@@ -305,7 +341,7 @@ let speechEnded = 0;
 async function turnOn() {
     await voice.start();
     if (voice.listening && state.intro) {
-        say("Hi, I'm Demo Bank's voice assistant. How can I help?");
+        say(reply('intro'));
     }
 }
 

@@ -52,8 +52,8 @@ generated files are not in git.
 - **Text fallback.** When no command is likely enough, the page matches what the model heard (the transcript) to
   each command's regular expression - exact phrases, then patterns with gaps ("... balance").
 - **Context.** Commands under a page's command are active only on that page. Only the active commands are scored.
-- **Spoken replies.** The demo says what it does. The voice commands ignore the microphone while it speaks, so it
-  doesn't hear itself - keep replies short.
+- **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
+  ignore the microphone while it speaks, so it doesn't hear itself - keep replies short.
 
 
 ## Define commands
@@ -115,6 +115,50 @@ A `choice` comes from the audio (`source: "audio"`) or, with `textMatch` (the de
 listening stops with an `error` event.
 
 
+## Spoken responses and styles
+
+A site's model has three parts: the **choice model** (what can be said), the **match model** (how it's said), and the
+**responses** (what the site says back). `responses.json` has the site's base responses, by key, and **styles** that
+override some of them:
+
+```json
+{
+    "speech": {"voice": "female"},
+    "responses": {
+        "going": "Going to {page}.",
+        "signOut": "Signed out. Goodbye!"
+    },
+    "styles": [
+        {"id": "short", "description": "Short replies", "speech": {"rate": 1.1}, "responses": {"going": "{page}."}},
+        {"id": "holidays", "description": "Winter holidays", "from": "12-15", "to": "01-02", "responses": {
+            "signOut": ["Signed out. Happy holidays!", "Signed out. Enjoy the holidays!"]
+        }}
+    ]
+}
+```
+
+- **Two kinds of style.** A style the person chooses ("short replies" - in the demo, a setting, or say "be brief"),
+  or a style on during dates: month-day for every year (a holiday), or year-month-day for once (a campaign).
+- **Precedence.** The person's chosen styles come first, then the styles on today, then the base. Someone who asked
+  for short replies doesn't get the long holiday greeting.
+- **A list of texts** is said one at a time, at random, never the same one twice in a row.
+- **Speech.** A style's `speech` options (PicoVox's `voice`, `style`, and `rate`) override the base's - the short
+  style speaks a little faster.
+- **Checked.** A style may override only the base's keys, using only the base response's `{values}`, and a response
+  has at most 15 words (the page doesn't listen while it speaks). `checkResponses` reports the problems, and
+  `make test` checks that the demo says every response and no others.
+
+```js
+import {Responses} from './lib/responses.js';
+
+const responses = new Responses(model, {'styles': ['short']});
+say(responses.text('going', {'page': 'your account balance'}), responses.speech());  // "Your account balance."
+```
+
+The demo's `?style=` turns on a style, and `?date=2027-01-10` says things as they'll be said that day, to preview a
+campaign: there, "transfer 50 dollars to savings" gets "Transfer 50 dollars to savings. Happy Save More Month!"
+
+
 ## Results
 
 Measured on an Apple M3 Max. The test voices are macOS's synthetic English voices: 8 accents by default, and 28
@@ -141,7 +185,7 @@ balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances
   groceries in" as help (4). The skill now asks for filler "none" cases, so the held-out fillers are no longer unseen.
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, and the
-introduction commands; 8 voices): 94% correct (audio alone 93%, text alone 78%), 3 of 368 "none" cases acted. By
+settings commands; 8 voices): 94% correct (audio alone 93%, text alone 77%), 3 of 368 "none" cases acted. By
 voice, from 73% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard as "grads for").
 
 **Numbers.** Audio scoring finds numbers the transcript gets wrong: "Transfer 250 dollars to savings" was heard as
@@ -182,6 +226,7 @@ Safari and Firefox are not tested.
   phrases and what the model heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in
   `test/cache/`.
 - **`node test/probe.mjs "<phrase>"...`** - speaks phrases with every voice and shows what the model heard and chose.
+- **`make test`** - the unit tests: the responses, and the demo's responses check.
 - **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices.
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
@@ -198,7 +243,9 @@ Safari and Firefox are not tested.
 
 - `index.html`, `app.js`, `style.css` - the demo site
 - `commands.json` - the demo site's choice model and match model
+- `responses.json` - the demo site's responses and styles
 - `lib/voice.js` - the page API (`VoiceCommands`)
+- `lib/responses.js` - spoken responses, with styles (`Responses`)
 - `lib/worker.js` - the worker: audio, voice detection, encoder, choices
 - `lib/capture.js` - the microphone audio worklet
 - `lib/moonshine.js` - the speech model
@@ -207,7 +254,7 @@ Safari and Firefox are not tested.
 - `build/buildModel.mjs` - downloads the model and builds the int8 model files
 - `build/compileCommands.mjs` - the command compiler and tokenizer
 - `.claude/skills/voice-match-model/` - the skill for writing match models
-- `test/` - the validator, the browser test, and the reference checks; `test/bank-dev.json` and
+- `test/` - the validator, the browser test, the unit tests, and the reference checks; `test/bank-dev.json` and
   `test/bank-heldout.json` - the demo's dev and held-out cases; `test/models/` - a test match model with number slots
   (bets and volume)
 
