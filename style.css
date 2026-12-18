@@ -30,18 +30,9 @@ button.secondary { background: #fff; color: var(--accent); }
 .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 #voice-level { height: 100%; width: 0; background: var(--muted); transition: width 80ms linear; }
 #voice-level.speaking { background: var(--good); }
-.threshold { display: block; margin-top: 12px; }
-.threshold input { width: 100%; }
 .microphone { display: block; margin-top: 12px; }
 .microphone select { width: 100%; margin-top: 4px; }
 .heard { font-style: italic; }
-#choices { width: 100%; border-collapse: collapse; }
-#choices td { padding: 2px 4px; }
-#choices td.bar { width: 45%; }
-#choices .fill { height: 10px; background: var(--muted); border-radius: 2px; }
-#choices tr.acted .fill { background: var(--good); }
-#choices tr.acted td { font-weight: 600; }
-#choices td.pct { text-align: right; font-variant-numeric: tabular-nums; width: 3.5em; }
 .timing { color: var(--muted); font-size: 0.85rem; }
 #say, #history { margin: 0; padding-left: 20px; }
 #history li { margin-bottom: 4px; }

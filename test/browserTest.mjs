@@ -70,12 +70,11 @@ try {
         const log = JSON.parse(result?.result?.value ?? '[]');
         for (const entry of log.slice(printed)) {
             console.log(`${((Date.now() - start) / 1000).toFixed(1).padStart(5)} s ${JSON.stringify(entry)}`);
-            if (entry.event === 'choices') {
+            if (entry.event === 'transcript') {
                 results.push('-');
+                transcripts++;
             } else if (entry.event === 'choice' || entry.event === 'answer') {
                 results[results.length - 1] = entry.id + Object.entries(entry.values ?? {}).map(([name, value]) => `:${name}=${value}`).join('');
-            } else if (entry.event === 'transcript') {
-                transcripts++;
             }
         }
         if (expect !== null && transcripts >= expect.length) {

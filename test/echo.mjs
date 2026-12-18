@@ -12,11 +12,11 @@ import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {CommandChooser} from '../lib/chooser.js';
 import {Listener} from '../lib/listener.js';
-import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import {availableParallelism} from 'node:os';
 import compiled from '../lib/commands.js';
 import {createHash} from 'node:crypto';
 import {readWav} from './wav.mjs';
+import {PicoHear} from 'picohear';
 import {synthesize} from 'picovox';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -26,7 +26,6 @@ const voicesOption = option('voices', 'quick');
 const voices = voicesOption === 'quick' ? QUICK_VOICES : voicesOption === 'all' ? VOICES
     : voicesOption.split(',').map((name) => VOICES.find((voice) => voice.startsWith(name)) ?? name);
 const worker = option('worker', null);
-const MIN_CHOICE = 0.6;
 const RATE = 16000;
 
 // A typical test voice's level - the RMS of its active parts (test/cache's WAVs)
@@ -82,9 +81,9 @@ const runs = [
 // A worker process: run its share, writing JSON lines
 if (worker !== null) {
     const [index, count] = worker.split('/').map(Number);
-    const file = readFileSync(`${root}model/moonshine-tiny-int8.safetensors`);
-    const vocab = JSON.parse(readFileSync(`${root}model/moonshine-tiny.json`, 'utf8'));
-    const model = new Moonshine(parseSafetensors(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), vocab);
+    const picohear = `${root}node_modules/picohear/model/`;
+    const hearer = new PicoHear(...['picohear.safetensors', 'words.bin'].map((name) => new Uint8Array(readFileSync(`${picohear}${name}`))));
+    hearer.expect(compiled.expect);
     const chooser = new CommandChooser(compiled);
     let seed = 1;
     const noise = (length) => Float32Array.from({length}, () => {
@@ -133,7 +132,7 @@ if (worker !== null) {
         // Listen, in 2048-sample blocks, saying her words from when she starts until 250 ms after she ends
         const messages = [];
         let now = 0;
-        const listener = new Listener(model, chooser, {'sayingRaise': Number(option('raise', 10)), 'post': (message) => messages.push({...message, 'at': now})});
+        const listener = new Listener(hearer, chooser, {'sayingRaise': Number(option('raise', 10)), 'post': (message) => messages.push({...message, 'at': now})});
         chooser.setContext(run.context, run.question);
         const sayingEnd = herEnd + Math.round(0.25 * RATE);
         for (let offset = 0; offset < length; offset += 2048) {
@@ -147,31 +146,9 @@ if (worker !== null) {
             listener.process(audio.slice(offset, offset + 2048));
         }
 
-        // The page's rule (lib/voice.js): the actions
-        const actions = [];
-        let pending = null;
-        let acted = false;
-        for (const message of messages) {
-            if (message.type === 'choices') {
-                const [top] = message.choices;
-                acted = top !== undefined && top.probability >= MIN_CHOICE;
-                const choice = acted ? {'id': top.id, 'values': top.values ?? {}, 'source': 'audio', 'at': message.at} : null;
-                pending = choice !== null && (message.seconds < 1.5 || message.overlap) ? choice : null;
-                if (choice !== null && pending === null) {
-                    actions.push(choice);
-                }
-            } else if (message.type === 'transcript') {
-                if (pending !== null && (message.filler || message.echo !== null)) {
-                    acted = false;
-                }
-                if (pending !== null && acted) {
-                    actions.push({...pending, 'at': message.at});
-                } else if (!acted && message.match !== null && !message.filler && (message.echo === null || message.match.exact)) {
-                    actions.push({'id': message.match.id, 'values': message.match.values, 'source': 'text', 'at': message.at});
-                }
-                pending = null;
-            }
-        }
+        // The actions
+        const actions = messages.filter((message) => message.type === 'transcript' && message.acted)
+            .map(({match, at}) => ({'id': match.id, 'values': match.values, at}));
         const heard = messages.filter((message) => message.type === 'transcript').map(({text, echo}) => ({text, echo}));
         console.log(JSON.stringify({ix, actions, heard}));
     }

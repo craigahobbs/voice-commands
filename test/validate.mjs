@@ -1,13 +1,12 @@
 // Validate a site's match model (commands.json) against test cases: static checks, the text matcher on the case
-// phrases, then the case phrases spoken by macOS voices - the audio choice, the text fallback, and both combined.
+// phrases, then the case phrases spoken by macOS voices - heard by PicoHear (favoring the model's phrases), as the page
+// hears them, and matched.
 //
 // usage: node test/validate.mjs <cases.json> [options]
 //   --commands=<commands.json>  the match model (default commands.json); repeat it to compare models
 //   --voices=quick|all|<name>,...  the voices (default quick - 8 accents; all - 28)
 //   --text  text checks only (no audio - fast)
-//   --threshold=0.6  the audio choice's minimum probability (minChoice)
-//   --boost=100  the command prior
-//   --min-correct=0.9  pass when commands are acted on correctly at least this often (combined) ...
+//   --min-correct=0.9  pass when commands are acted on correctly at least this often ...
 //   --max-false=0.01  ... and "none" cases act at most this often
 //   --jobs=<n>  parallel processes (default: the CPU count less two)
 //   --failures=<n>  the failing phrases to list per model (default 25)
@@ -18,9 +17,9 @@
 // on their parent's page (context); top-level commands and "none" on the home page. Spoken audio is cached in
 // test/cache/.
 import {CommandChooser, isFiller, normalizeText} from '../lib/chooser.js';
-import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import {QUICK_VOICES, VOICES} from './voices.mjs';
-import {Tokenizer, compileCommands, expandPhrase} from '../build/compileCommands.mjs';
+import {compileCommands, expandPhrase} from '../build/compileCommands.mjs';
+import {PicoHear} from 'picohear';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {availableParallelism} from 'node:os';
@@ -38,15 +37,12 @@ if (commandsPaths.length === 0) {
 const voicesOption = option('voices', 'quick');
 const voices = voicesOption === 'quick' ? QUICK_VOICES : voicesOption === 'all' ? VOICES
     : voicesOption.split(',').map((name) => VOICES.find((voice) => voice.startsWith(name)) ?? name);
-const threshold = Number(option('threshold', 0.6));
-const boost = Number(option('boost', 100));
 const worker = option('worker', null);
 
 // Compile the models
-const tokenizer = new Tokenizer(JSON.parse(readFileSync(`${root}build/download/tokenizer.json`, 'utf8')));
 const models = commandsPaths.map((path) => {
     const tree = JSON.parse(readFileSync(path, 'utf8'));
-    const compiled = compileCommands(tree, tokenizer, 1);
+    const compiled = compileCommands(tree);
     return {'name': path.split('/').pop(), tree, compiled, 'chooser': new CommandChooser(compiled)};
 });
 
@@ -67,28 +63,23 @@ const contextOf = (model, id) => model.compiled.commands.find((command) => comma
 const contextFor = (model, item) => item.context ?? (item.expect === null ? null : contextOf(model, item.expect));
 
 
-// Score one utterance's audio (or transcript only) with a model: {audio: {id, probability, filler}, text: {id, exact} | null}
-// - like the page, a short utterance (under 1.5 s) whose transcript is a filler sound ("hmm") doesn't act
-function score(model, item, transcription, heard, seconds) {
+// Match what was heard (or the phrase as written) with a model: {id, exact, values} or null - like the page, a filler
+// sound ("hmm") doesn't act
+function score(model, item, heard = null) {
     model.chooser.setContext(contextFor(model, item), item.question ?? null);
-    const filler = typeof heard === 'string' && isFiller(heard);
-    const result = {'text': filler ? null : model.chooser.matchText(heard ?? item.phrase)};
-    if (transcription !== null) {
-        const {choices, none} = model.chooser.choose(model.model, transcription, {boost});
-        result.audio = {'id': choices[0].id, 'probability': choices[0].probability, none, 'values': choices[0].values, 'filler': filler && seconds < 1.5};
-    }
-    return result;
+    return heard !== null && isFiller(heard) ? null : model.chooser.matchText(heard ?? item.phrase);
 }
 
 
-// A worker process: speak and score its share of the utterances, writing JSON lines
+// A worker process: speak and hear its share of the utterances, writing JSON lines - each model's hearer favors its
+// phrases
 if (worker !== null) {
     const [index, count] = worker.split('/').map(Number);
-    const file = readFileSync(`${root}model/moonshine-tiny-int8.safetensors`);
-    const vocab = JSON.parse(readFileSync(`${root}model/moonshine-tiny.json`, 'utf8'));
-    const model = new Moonshine(parseSafetensors(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), vocab);
-    for (const item of models) {
-        item.model = model;
+    const picohear = `${root}node_modules/picohear/model/`;
+    const [network, words] = ['picohear.safetensors', 'words.bin'].map((name) => new Uint8Array(readFileSync(`${picohear}${name}`)));
+    for (const model of models) {
+        model.hearer = new PicoHear(network, words);
+        model.hearer.expect(model.compiled.expect);
     }
     let seed = 1;
     const noise = (length) => Float32Array.from({length}, () => {
@@ -112,12 +103,11 @@ if (worker !== null) {
         audio.set(noise(4800));
         audio.set(speech, 4800);
         audio.set(noise(8000), 4800 + speech.length);
-        const transcription = model.transcription();
-        transcription.push(audio);
-        transcription.finish();
-        const heard = model.detokenize(model.decode(transcription, 64).tokens);
-        const results = models.map((item) => score(item, utterance, transcription, heard, speech.length / 16000));
-        console.log(JSON.stringify({ix, heard, results}));
+        const results = models.map((model) => {
+            const heard = model.hearer.transcribe(audio);
+            return {heard, 'match': score(model, utterance, heard)};
+        });
+        console.log(JSON.stringify({ix, results}));
     }
     process.exit(0);
 }
@@ -149,7 +139,7 @@ for (const model of models) {
             values[name] = Number(min);
             return min;
         }).replace(/[[\]()|<>]/g, ' ');
-        const match = score(model, {phrase, 'expect': id}, null, null).text;
+        const match = score(model, {phrase, 'expect': id});
         if (match?.id !== id || !match.exact || JSON.stringify(match.values) !== JSON.stringify(values)) {
             console.log(`${model.name}: FAIL - the example "${example}" doesn't match ${id} (${match?.id ?? 'no match'})`);
             failed = true;
@@ -157,7 +147,7 @@ for (const model of models) {
     }
     const size = JSON.stringify(model.compiled).length;
     console.log(`${model.name}: ${model.compiled.commands.length} commands, ${model.compiled.phrases} phrases, ` +
-        `${model.compiled.graph.tokens.length} graph nodes, ${(size / 1024).toFixed(0)} KB`);
+        `${Object.keys(model.compiled.expect.words).length} expected words, ${(size / 1024).toFixed(0)} KB`);
 }
 
 // Is a choice ({id, values}) the item's command, with the item's values (others may be there, too)?
@@ -172,7 +162,7 @@ console.log(`\nText matcher on the ${items.length} case phrases as written (${it
 for (const model of models) {
     const tally = {'exact': 0, 'gap': 0, 'wrong': 0, 'missed': 0, 'falseTrigger': 0};
     for (const item of items) {
-        const match = score(model, item, null, null).text;
+        const match = score(model, item);
         if (item.expect === null) {
             tally.falseTrigger += match === null ? 0 : 1;
         } else if (match === null) {
@@ -207,75 +197,53 @@ const lines = await Promise.all(Array.from({'length': jobs}, (_, index) => new P
 const results = lines.flat().sort((first, second) => first.ix - second.ix);
 console.log(`Done in ${((performance.now() - start) / 1000).toFixed(0)} s`);
 if (option('json', null) !== null) {
-    writeFileSync(option('json', null), JSON.stringify(results.map(({ix, heard, results: modelResults}) => ({...utterances[ix], heard, 'models': modelResults}))));
+    writeFileSync(option('json', null), JSON.stringify(results.map(({ix, results: modelResults}) => ({...utterances[ix], 'models': modelResults}))));
 }
 
-// The report - for each model and method, how often commands were acted on correctly and how often "none" acted
-const methods = {
-    'audio': ({audio}) => (audio.probability >= threshold && !audio.filler ? audio : null),
-    'text, exact': ({text}) => (text?.exact ? text : null),
-    'text': ({text}) => text,
-    'audio, then text': ({audio, text}) => (audio.probability >= threshold ? (audio.filler ? null : audio) : text)
-};
+// The report - for each model, how often commands were acted on correctly and how often "none" acted
 const commandTotal = results.filter(({ix}) => utterances[ix].expect !== null).length;
 const noneTotal = results.length - commandTotal;
-console.log(`\nSpoken: ${commandTotal} command utterances, ${noneTotal} none (audio threshold ${threshold}, boost ${boost})`);
-console.log(`  ${'model'.padEnd(24)} ${'method'.padEnd(17)} correct   wrong  no action   none acted`);
+console.log(`\nSpoken: ${commandTotal} command utterances, ${noneTotal} none`);
+console.log(`  ${'model'.padEnd(24)} correct   wrong  no action   none acted`);
 for (const [modelIndex, model] of models.entries()) {
-    for (const [method, decide] of Object.entries(methods)) {
-        const tally = {'correct': 0, 'wrong': 0, 'missed': 0, 'falseTrigger': 0};
-        for (const {ix, results: modelResults} of results) {
-            const choice = decide(modelResults[modelIndex]);
-            const utterance = utterances[ix];
-            if (utterance.expect === null) {
-                tally.falseTrigger += choice === null ? 0 : 1;
-            } else {
-                tally[isCorrect(utterance, choice) ? 'correct' : choice === null ? 'missed' : 'wrong']++;
-            }
+    const tally = {'correct': 0, 'wrong': 0, 'missed': 0, 'falseTrigger': 0};
+    for (const {ix, results: modelResults} of results) {
+        const {match} = modelResults[modelIndex];
+        const utterance = utterances[ix];
+        if (utterance.expect === null) {
+            tally.falseTrigger += match === null ? 0 : 1;
+        } else {
+            tally[isCorrect(utterance, match) ? 'correct' : match === null ? 'missed' : 'wrong']++;
         }
-        console.log(`  ${model.name.padEnd(24)} ${method.padEnd(17)} ${percent(tally.correct, commandTotal)}    ${percent(tally.wrong, commandTotal)}     ${percent(tally.missed, commandTotal)}         ${percent(tally.falseTrigger, noneTotal)}`);
-        if (method === 'audio, then text' && modelIndex === 0) {
-            const passed = tally.correct / commandTotal >= Number(option('min-correct', 0.9)) && tally.falseTrigger / Math.max(noneTotal, 1) <= Number(option('max-false', 0.01));
-            failed ||= !passed;
-        }
+    }
+    console.log(`  ${model.name.padEnd(24)} ${percent(tally.correct, commandTotal)}    ${percent(tally.wrong, commandTotal)}     ${percent(tally.missed, commandTotal)}         ${percent(tally.falseTrigger, noneTotal)}`);
+    if (modelIndex === 0) {
+        const passed = tally.correct / commandTotal >= Number(option('min-correct', 0.9)) && tally.falseTrigger / Math.max(noneTotal, 1) <= Number(option('max-false', 0.01));
+        failed ||= !passed;
     }
 }
 
-// Each model's combined method by voice, and at other audio thresholds
+// Each model's results by voice
 for (const [modelIndex, model] of models.entries()) {
     const byVoice = voices.map((voice) => {
         const voiceResults = results.filter(({ix}) => utterances[ix].voice === voice && utterances[ix].expect !== null);
-        const correct = voiceResults.filter(({ix, results: modelResults}) => isCorrect(utterances[ix], methods['audio, then text'](modelResults[modelIndex]))).length;
+        const correct = voiceResults.filter(({ix, results: modelResults}) => isCorrect(utterances[ix], modelResults[modelIndex].match)).length;
         return `${voice.replace(/ \(English \((.*)\)\)/, ' $1')} ${percent(correct, voiceResults.length).trim()}`;
     });
-    console.log(`\n${model.name} by voice (combined, correct): ${byVoice.join(', ')}`);
-    const sweep = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((level) => {
-        let correct = 0;
-        let falseTriggers = 0;
-        for (const {ix, results: {[modelIndex]: {audio, text}}} of results) {
-            const choice = audio.probability >= level ? (audio.filler ? null : audio) : text;
-            if (utterances[ix].expect === null) {
-                falseTriggers += choice === null ? 0 : 1;
-            } else {
-                correct += isCorrect(utterances[ix], choice) ? 1 : 0;
-            }
-        }
-        return `${level}: ${percent(correct, commandTotal).trim()} / ${percent(falseTriggers, noneTotal).trim()}`;
-    });
-    console.log(`${model.name} by threshold (combined, correct / none acted): ${sweep.join(', ')}`);
+    console.log(`\n${model.name} by voice (correct): ${byVoice.join(', ')}`);
 }
 
 
-// Each model's failing phrases (combined method), worst first, with what the model heard
+// Each model's failing phrases, worst first, with what was heard
 const failureCount = Number(option('failures', 25));
 for (const [modelIndex, model] of models.entries()) {
     const byPhrase = new Map();
-    for (const {ix, heard, results: modelResults} of results) {
+    for (const {ix, results: modelResults} of results) {
         const utterance = utterances[ix];
-        const choice = methods['audio, then text'](modelResults[modelIndex]);
+        const {heard, match} = modelResults[modelIndex];
         const entry = byPhrase.get(utterance.phrase) ?? {'expect': utterance.expect, 'fails': 0, 'got': new Map(), 'heard': []};
-        if (utterance.expect === null ? choice !== null : !isCorrect(utterance, choice)) {
-            const got = choice === null ? 'none' : `${choice.id}${Object.keys(choice.values ?? {}).length > 0 ? ` ${JSON.stringify(choice.values)}` : ''}`;
+        if (utterance.expect === null ? match !== null : !isCorrect(utterance, match)) {
+            const got = match === null ? 'none' : `${match.id}${Object.keys(match.values ?? {}).length > 0 ? ` ${JSON.stringify(match.values)}` : ''}`;
             entry.fails++;
             entry.got.set(got, (entry.got.get(got) ?? 0) + 1);
             entry.heard.push(heard);

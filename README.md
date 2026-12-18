@@ -1,10 +1,10 @@
 # Voice commands for static web sites
 
-A static web page you can talk to. It listens to the microphone for a site's fixed set of commands. For each
-utterance it produces a table of the active command IDs with their probabilities, plus "none". The page acts when
-the top command's probability is at least a threshold. Commands can take numbers ("transfer 50 dollars"). Speech
-recognition runs in the page, in a worker, in plain JavaScript (no WebAssembly, no WebGPU). No audio leaves the
-computer.
+A static web page you can talk to. It listens to the microphone for a site's fixed set of commands: it hears each
+utterance as text, with a small speech recognizer that favors the site's phrases, and acts on the command whose
+phrase patterns match the text. Commands can take numbers ("transfer 50 dollars"). Speech recognition runs in the
+page, in a worker, in plain JavaScript (no WebAssembly, no WebGPU) - [PicoHear](https://github.com/craigahobbs/picohear),
+1.4 MB served. No audio leaves the computer.
 
 The demo site is "Demo Bank", a fictional bank with no real accounts. Say "show me my account balance" and it says
 "Please sign in first"; say "sign in" and it continues. Say "transfer 500 dollars to Mom", or "what's the weather" -
@@ -30,41 +30,32 @@ It makes a self-signed certificate for the computer's network address (`build/ht
 https://192.168.1.66:8443/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
 once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit this website".
 
-The first run downloads Moonshine streaming tiny from Hugging Face (176 MB, a pinned revision checked by SHA-256). It
-then builds the int8 model files in `model/` (49 MB, 45 MB gzipped), compiles `commands.json` to `lib/commands.js`,
-and installs PicoVox (`npm install`). You need Node.js 22 or later and Python 3 (for `http.server`).
+`make run` compiles `commands.json` to `lib/commands.js`, and installs PicoHear and PicoVox (`npm install`). You need
+Node.js 22 or later and Python 3 (for `http.server`). Until PicoHear is published, it comes from a checkout beside this
+one (`../picohear`); npm copies it into `node_modules` (`--install-links`), so the directory has no links.
 
-To publish the site, run `make model commands node_modules`, then upload the directory to any static host. The
-generated files are not in git.
+To publish the site, run `make commands node_modules`, then upload the directory to any static host. The generated
+files are not in git. The page loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from
+`node_modules/picohear/model/` - 1.4 MB with brotli, 1.5 MB with gzip.
 
 
 ## How it works
 
-- **Speech model.** [Moonshine streaming tiny](https://huggingface.co/moonshine-ai/moonshine-streaming-tiny) (MIT
-  License): 44M parameters, English. `lib/moonshine.js` is a plain JavaScript port that matches PyTorch's tokens
-  exactly in float32. The weights are int8 with a scale per 32 weights; the audio front end stays float16. Its word
-  error rate equals float32's on the LibriSpeech sample (10.5%).
-- **Streaming.** The encoder runs while you speak (sliding-window attention, causal convolutions). When speech ends,
-  only the last 240 ms of encoder lookahead and the command scoring remain.
-- **Commands.** `build/compileCommands.mjs` expands each command's phrase patterns and tokenizes them into a token
-  graph - a tree of the phrases whose identical endings are merged, so thousands of phrases take a few thousand
-  nodes, with each node's children on different tokens - and into a regular expression per command
-  (`lib/commands.js`).
-- **Choosing** (`lib/chooser.js`). The decoder walks the token graph, scoring every phrase against the audio at once.
-  At each node, the model's next-token probabilities split the node's probability among the phrases that continue,
-  the end of a phrase, and everything else ("none"). Branches below 0.2% are pruned, so the cost depends on how many
-  phrases are plausible, not how many exist.
-  - **Spelling variants:** capitalization, title case, and commas are allowed.
-  - **Command prior:** a factor ("boost", default 100) for how much more likely a command is than the model's
-    general prior assumes.
-  - **Slots:** a number slot (`{amount:1-10000}`) is a small graph of the numbers in its range, in digits and in
-    words, as the model writes them; a list slot (`{payee}`) is a graph of the list's values. The choice has the most
-    likely path's values - `{amount: 500, payee: "Mom"}`.
-- **Text fallback.** When no command is likely enough, the page matches what the model heard (the transcript) to
-  each command's regular expression - exact phrases, then patterns with gaps ("... balance").
-- **Context.** Commands under a page's command are active only on that page. Only the active commands are scored.
-- **Filler sounds.** A short utterance (under 1.5 s) waits for its transcript - about 65 ms - and doesn't act if it's
-  only a filler sound ("Hmm.", "Huh.", "Um."): short commands like "thanks" score well on them.
+- **Hearing** ([PicoHear](https://github.com/craigahobbs/picohear), MIT License). A 1 MB network (4-bit weights)
+  hears speech sounds (phones) every 20 ms, and a decoder finds the words - 22,000 of them, with a language model -
+  written as text, numbers in digits: "transfer 75 dollars to mom". It hears a whole utterance when it ends, in about
+  5% of the utterance's length.
+- **Expected phrases.** `build/compileCommands.mjs` expands the phrase patterns into the site's expected phrases - its
+  commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
+  phrase model (`lib/commands.js`): each word's phones (PicoVox's pronunciation), and how often each word follows
+  another. The recognizer mixes it into its language model, so a command's words are heard more readily than others;
+  a word that is only in the patterns (a name) is added to its vocabulary.
+- **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
+  from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
+  values: `{amount: 500, payee: "Mom"}`.
+- **Context.** Commands under a page's command are active only on that page. Only the active commands match.
+- **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
+  acts.
 - **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
   ignore the microphone while it speaks, so it doesn't hear itself - keep replies short.
 
@@ -97,7 +88,7 @@ patterns.
 | `[words]` | optional |
 | `(a \| b)` | a choice |
 | `<name>` | a word group from `words` |
-| `...` | a gap of up to 3 words - text fallback only |
+| `...` | a gap of up to 3 words |
 | `{name:a-b}` | a number from a to b; `${name:a-b}` for "$50" |
 | `{list}` | one of a list's values (`"lists": {"payee": {"Mom": "[my] (mom \| mum)"}}`) |
 | `{list=V}` | a fixed value, without words: `save <amount> {payee=Savings}` has payee "Savings" |
@@ -129,17 +120,16 @@ make commands
 ```js
 import {VoiceCommands} from './lib/voice.js';
 
-const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': 0.6});
-voice.addEventListener('choices', ({detail}) => console.log(detail.choices, detail.none));  // every utterance
+const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+voice.addEventListener('transcript', ({detail}) => console.log(detail.text, detail.match));  // every utterance
 voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
 voice.setContext('transactions');  // the current page's command ID
 voice.speaking(text, playback.finished);  // the page is saying text - you can talk over it
 button.onclick = () => voice.start();  // from a click, for microphone permission
 ```
 
-A `choice` comes from the audio (`source: "audio"`) or, with `textMatch` (the default), from the transcript
-(`source: "text"`). `VoiceCommands.microphones()` and the `deviceId` property choose the microphone; if it disconnects,
-listening stops with an `error` event.
+A `choice` is the command the transcript matches (`source: "voice"`). `VoiceCommands.microphones()` and the
+`deviceId` property choose the microphone; if it disconnects, listening stops with an `error` event.
 
 ## Conversations
 
@@ -153,8 +143,8 @@ const answer = await voice.ask('yesNo', {'after': said});  // {id: 'yes', ...}, 
 While the question is open, its answers are active along with the other commands - an answer resolves the promise
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question; and the question closes 8 seconds after it's said, without an answer. `voice.answer('yes')` answers from a button.
-Few answers active means accurate answers - in the dev cases, "yes" is 99% correct, "no" 100%, amounts 95% (with
-the right value), and payees 92%.
+Few answers active means accurate answers - in the dev cases, "yes" is 86% correct, "no" 96%, amounts 83% (with
+the right value), and payees 91%.
 
 The demo's conversations:
 
@@ -168,9 +158,9 @@ The demo's conversations:
   answers are questions with slots - an amount (`howMuch`) and a payee (`toWhom`).
 - **Help when it's going badly.** Frustration ("you're useless") gets "Sorry about that. Would you like some help?".
   After three near misses in two minutes she asks "Having trouble? Would you like some help?" - until you decline, for
-  the visit. A near miss is an utterance that didn't act but seems meant as a command: its top choice was at least 5%
-  likely, or it began like a command's phrase ("Show me my mortgage" - at least two words, and half of them, follow a
-  phrase). On the dev cases, 8 of 9 requests the site can't do count, and 4 of 52 "none" remarks.
+  the visit. A near miss is an utterance that didn't act but seems meant as a command: it began like a command's phrase
+  ("Show me my mortgage" - at least two words, and half of them, go as the site's phrases go). On the dev cases, 71 of
+  463 "none" utterances count - "how much money do you have", "is the bank open on Sunday", "I'll sign in later".
 
 The caption shows the question with Yes and No buttons. A question closes when you leave the page some other way, so
 a late "yes" can't send a transfer you walked away from.
@@ -185,8 +175,8 @@ The microphone hears her too, unless you wear headphones - echo cancellation tak
 always all of it. So while she speaks:
 
 - speech must be 10 dB louder to count, so a quiet echo of her doesn't start an utterance or keep one going;
-- an utterance that overlaps her speech waits for its transcript, and her words are taken out of it - words in common
-  with what she's saying, in runs of two or more, allowing for mishearing ("signed" heard as "sign");
+- her words are taken out of what was heard over her speech - words in common with what she's saying, in runs of two
+  or more, allowing for mishearing ("signed" heard as "sign");
 - only an exact command or answer in the rest acts: "Transfer 50 dollars to Mom. Yes. Shall I send it?" is "yes", and
   her own "send it" is nothing.
 
@@ -196,23 +186,25 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 87 responses alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 97%, 56% | 96% | 97% | - |
-| -30 dB | 96%, 56% | 96% | 96% | none acted |
-| -20 dB | 88%, 27% | 97% | 97% | none acted |
-| -10 dB | 73%, 0% | 94% | 97% | none acted |
-| 0 dB (no echo cancellation) | 49%, 0% | 90% | 96% | none acted |
+| none (headphones) | 91%, 51% | 94% | 91% | - |
+| -30 dB | 94%, 54% | 94% | 91% | none acted |
+| -20 dB | 76%, 22% | 84% | 94% | none acted |
+| -10 dB | 63%, 0% | 74% | 92% | 2 acted |
+| 0 dB (no echo cancellation) | 35%, 0% | 76% | 93% | 2 acted |
 
-Her echo never acted. The 10 dB raise matters: without it, answers at 60% were 81% correct at -30 dB, and 7% cut
-her off. The louder her echo, the less an answer over her is understood (two voices at once), and above
--20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off with the demo's
-"Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while the page speaks.
+Her echo acted only at -10 dB and louder: her greeting "I'm Demo Bank's voice assistant" was heard as "I'm done a
+bank's voice assistant", and "I'm done" is a goodbye. The 10 dB raise matters: without it, answers at 60% were 71%
+correct at -30 dB, and 7% cut her off. The louder her echo, the less an answer over her is understood (two voices at
+once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
+with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
+the page speaks.
 
 ## The demo's voice button
 
 The demo shows one way to present it: a voice button in the header - a microphone orb that turns blue while
 listening, with a ring that follows your voice and bars while it speaks - and captions under it with what it heard
-and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, the threshold,
-barge-in ("Let me talk over her"), and each utterance's choices.
+and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, barge-in ("Let me
+talk over her"), what was heard, and the history.
 
 
 ## Spoken responses and styles
@@ -261,93 +253,70 @@ campaign: there, "transfer 50 dollars to savings" gets "Transfer 50 dollars to s
 
 ## Results
 
-Measured on an Apple M3 Max. The test voices are macOS's synthetic English voices: 8 accents by default, and 28
-(including the older robotic ones) for held-out measurements.
+Measured on an Apple M3 Max. The test voices are macOS's synthetic English voices: 8 accents by default - none of
+them heard in PicoHear's training - and 28 (including the older robotic ones) for held-out measurements, 18 of which
+PicoHear trained on (other sentences).
+
+**Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
+settings commands, the social commands, and answers; 8 voices): 85% correct, 5 of 2,416 a wrong command ("log out"
+heard as "log on"), and 3 of 512 "none" cases acted (2 of 48 with a question open). By voice, from 76% (Karen) to 96% (Reed, US). The misses are
+mishearings: short commands ("help" heard as "how" or "oh"), and lost endings ("withdrawals" heard as "withdrawal",
+"what I spent" as "what I spend") - the social commands are 64-85% correct. Moonshine streaming tiny (44M parameters,
+49 MB), which this replaced, was 95% correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
 match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances, at the default threshold (60%):
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 63% acted on correctly, 2% a wrong
+command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 63%, the
+others 62%. Coverage is the lever: Moonshine's measurements found the match model contains 70% of the held-out
+phrasings, and the phrasings it lacks almost never work.
 
-| Match model | Method | Commands acted on correctly | Wrong command | "None" acted |
-| --- | --- | --- | --- | --- |
-| Hand-written (2,912 phrases) | audio, then text | 13% | 0% | 0% |
-| Skill-written (198,640 phrases) | audio | 60% | 1% | 1% |
-| Skill-written | text only | 44% | 0% | 0% |
-| Skill-written | audio, then text | 60% | 1% | 1% |
+**Numbers.** "Transfer 75 dollars to Mom" is heard as "transfer 75 dollars to mom" - the recognizer writes numbers in
+digits. A test match model of bets and volume (`test/models/slots.json`) is 88% correct with 8 voices (Moonshine:
+79%); its short commands ("bet 50") are the hardest.
 
-- **Coverage is the lever.** The skill-written patterns contain 70% of the held-out phrasings. Those were acted on
-  correctly 86% of the time across all 28 voices; the others, 1%. The misses are mostly heard right but not listed
-  ("go to the dashboard", "change my password", "let me in").
-- **Audio beats text.** Scoring the audio against the patterns is 16 points better than matching the transcript to
-  the same patterns: it recovers misheard words ("Hell." for "help"). The text fallback added nothing here - its
-  exact phrases are the ones the audio already scores; only gap patterns could add to it.
-- **False triggers.** "hmm" heard as "home" (7 of 28 voices), "uh huh" as home (1), and "can you help me carry the
-  groceries in" as help (4). The skill now asks for filler "none" cases, so the held-out fillers are no longer unseen.
-
-**Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, the social commands, and answers; 8 voices): 95% correct (audio alone 94%, text alone 80%), 5 of
-512 "none" cases acted (2 of 96 with a question open). By voice, from 80% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard
-as "grads for"). The social commands are 96-100% correct; before the filler rule, "hmm" acted as "thanks" and "huh" as
-"greeting", doubling the "none" cases that acted.
-
-**Numbers.** Audio scoring finds numbers the transcript gets wrong: "Transfer 250 dollars to savings" was heard as
-"Transfer to 150" by 6 of 8 voices, and the audio scoring chose 250 for 4 of them. A test match model of bets and
-volume (`test/models/slots.json`) is 79% correct with 8 voices; its short commands ("bet 50") are the hardest.
-
-**Speed.**
-
-- **End of speech to choices:** 77-382 ms in the browser session; the slowest is "transfer 75 dollars to Mom" (46
-  decoder steps through the amount and payee). The voice detector first waits 0.5 s of silence to decide speech has
-  ended.
-- **Streaming encoder:** 167 ms per second of audio, 17% of a core while speaking.
-- **Model:** loads and expands in about 0.1 s from a local file. Memory is about 150-200 MB, with the weights as
-  float32 for speed.
+**Speed.** From the end of speech to the action: 70-170 ms in the browser session (hearing and matching - the
+voice detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to
+listen 0.2 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
 
 **Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
-AudioWorklet, resampling, voice detection, worker, choice, action, and spoken reply. The session's 14 utterances are
-all correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no action), "transfer 75
-dollars to Mom" and "never mind" over its question, "transfer money" with "twenty dollars", "to my dad", and "yes",
-"help" and "no thanks", and log out. Other sessions checked "pay the rent" ("sixteen fifty", "no", then "transfer
-1,600 dollars" on the form, and "yes"), three near misses followed by the help offer ("yes"), frustration ("no"), the
-reply styles, a campaign date, and the weather (a fixed test location, with Open-Meteo's real data).
-Safari and Firefox are not tested.
+AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. Of the session's 14
+utterances, 12 are correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no action),
+"transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "twenty dollars", "to my dad",
+and "yes", and log out. "Help" was heard as "how", so its question wasn't asked, and "no thanks" had nothing to
+answer. The barge-in session's 6 are correct. Safari and Firefox are not tested.
 
 ## Limits
 
-- **English only**, like the model.
-- **Phrasings:** the audio scores only the match model's phrasings; others need the text fallback, which needs the
-  model to hear them right. The `voice-match-model` skill writes the phrasings, and the validator measures them.
-- **Test voices:** they are synthetic. Real microphones, rooms, and accents need testing.
-- **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. The command scoring
-  rejects off-topic speech, but confirm consequential actions with a question.
+- **English only**, like the recognizer.
+- **Mishearing:** a command acts only if what was heard matches a pattern, and the recognizer is small - short words
+  and word endings are its weak spots. The `voice-match-model` skill writes the phrasings, and the validator measures
+  them.
+- **Test voices:** they are synthetic, and PicoHear trained on some of them. Real microphones, rooms, and accents need
+  testing.
+- **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. Off-topic speech
+  rarely matches a command, but confirm consequential actions with a question.
 - **Barge-in depends on the device's echo cancellation**, which the tests can't measure - they simulate her echo.
-  Headless Chrome's echo cancellation garbles speech that overlaps hers ("transfer money" was "good morning"), so the
-  browser test of barge-in turns it off (`?echoCancellation=off`, as with headphones). Try both on a real device.
+  Headless Chrome's echo cancellation garbles speech that overlaps hers, so the browser test of barge-in turns it off
+  (`?echoCancellation=off`, as with headphones). Try both on a real device.
 - **Her own words, said over her, don't count**: "sign in" while she says "Please sign in first" is taken as her
-  echo - say it after she stops. Two voices at once also garble words: "two hundred" over her "...like to transfer"
-  was "to 100".
+  echo - say it after she stops.
 
 
 ## Development
 
 - **`node test/validate.mjs <cases.json>`** - validates a match model: static checks, the text matcher, then the
-  cases spoken by macOS voices (8 by default, `--voices=all` for 28) - audio, text, and combined - with the failing
-  phrases and what the model heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in
-  `test/cache/`.
-- **`node test/probe.mjs "<phrase>"...`** - speaks phrases with every voice and shows what the model heard and chose.
-- **`make test`** - the unit tests: the responses, the demo's responses check, and barge-in's echo removal.
+  cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
+  what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `test/cache/`.
+- **`make test`** - the unit tests: the responses, the demo's responses check, barge-in's echo removal, and listening.
 - **`node test/echo.mjs`** - measures barge-in: answers over her voice, at several echo levels (see above).
-- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices.
+- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices. It
+  fails at 85% (the target is 90%).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
-  main one, and one that talks over her replies.
-- **`make reference-check`** - checks the JavaScript model against PyTorch on the LibriSpeech sample: identical
-  tokens in float32, a streaming encoder identical to the whole-utterance encoder, and int8's word error rate. It
-  also checks the JavaScript tokenizer against Hugging Face's. It needs a Python with torch, transformers, numpy,
-  soundfile, pyarrow, and tokenizers (`PYTHON=...`).
-- **`node test/debugPath.mjs`** - shows where a phrase's probability goes, token by token.
-- **`make clean`** - removes the downloads and everything built.
+  main one, and one that talks over her replies. `PORT=...` if 8000 is taken.
+- **`make clean`** - removes everything built.
 
 
 ## Files
@@ -357,26 +326,23 @@ Safari and Firefox are not tested.
 - `responses.json` - the demo site's responses and styles
 - `lib/voice.js` - the page API (`VoiceCommands`)
 - `lib/responses.js` - spoken responses, with styles (`Responses`)
-- `lib/worker.js` - the worker: the model, and the microphone's audio
-- `lib/listener.js` - listening: voice detection, encoder, choices, transcript, and her echo
+- `lib/worker.js` - the worker: PicoHear, and the microphone's audio
+- `lib/listener.js` - listening: voice detection, hearing, matching, and her echo
 - `lib/capture.js` - the microphone audio worklet
-- `lib/moonshine.js` - the speech model
-- `lib/chooser.js` - command scoring and the text fallback
+- `lib/chooser.js` - matching, and her echo's removal
 - `lib/audio.js` - resampler and voice detector
-- `build/buildModel.mjs` - downloads the model and builds the int8 model files
-- `build/compileCommands.mjs` - the command compiler and tokenizer
+- `build/compileCommands.mjs` - the command compiler: the regular expressions, and the expected phrases
 - `build/serveHttps.py` - `make run-https`'s server
 - `.claude/skills/voice-match-model/` - the skill for writing match models
-- `test/` - the validator, the browser test, the unit tests, and the reference checks; `test/bank-dev.json` and
+- `test/` - the validator, the browser test, the echo measurement, and the unit tests; `test/bank-dev.json` and
   `test/bank-heldout.json` - the demo's dev and held-out cases; `test/models/` - a test match model with number slots
   (bets and volume)
 
 
 ## License
 
-MIT - see `LICENSE`. The model weights are
-[Moonshine streaming tiny](https://huggingface.co/moonshine-ai/moonshine-streaming-tiny) by Moonshine AI (Useful
-Sensors), MIT License. They are downloaded at build time. [PicoVox](https://github.com/craigahobbs/picovox) is MIT
-License.
+MIT - see `LICENSE`. [PicoHear](https://github.com/craigahobbs/picohear) and
+[PicoVox](https://github.com/craigahobbs/picovox) are MIT License; PicoHear's model card has its training data's
+licenses.
 
 

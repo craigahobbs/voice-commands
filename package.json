@@ -5,6 +5,7 @@
     "description": "Voice commands for static web sites - speech recognition in the page, in plain JavaScript",
     "license": "MIT",
     "dependencies": {
+        "picohear": "file:../picohear",
         "picovox": "~2.0"
     }
 }

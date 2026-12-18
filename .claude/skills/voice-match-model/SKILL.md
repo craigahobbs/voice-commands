@@ -19,36 +19,36 @@ spoken audio before you're done.
 
 ## How matching works - what it means for patterns
 
-The page has a small speech model. When someone stops speaking:
+The page has a small speech recognizer (PicoHear). When someone stops speaking:
 
-1. **Audio matching (primary).** The model scores every phrase of the active commands against the audio, and the top
-   command acts if it is likely enough (the page's minChoice, 0.6 by default). A phrase must be the **whole
-   utterance** - "can you show me my balance" matches only if the "can you" is a prefix (or in the phrase). This
-   is robust to mishearing: "help" heard as "Hell." still scores as help.
-2. **Text fallback.** Otherwise the transcript (what the model heard) is matched to the patterns as text - exact
-   phrases first, then phrases with gaps (`...`). It catches phrasings the patterns cover only with gaps, but fails
-   when the model mishears.
+1. **Hearing.** It hears the utterance as text - lowercase words, numbers in digits ("transfer 75 dollars to mom").
+   It favors the site's phrases: the compiler makes the patterns' phrases into the recognizer's expected phrases (how
+   their words follow each other), so a command's words are heard more readily than others. A word that is only in
+   the patterns (a name, a brand) is added to its vocabulary.
+2. **Matching.** What it heard is matched to the active commands' patterns - exact phrases first, then phrases with
+   gaps (`...`). A phrase must be the **whole utterance** - "can you show me my balance" matches only if the "can
+   you" is a prefix (or in the phrase). A mishearing fails: there is no match for "help" heard as "how".
 
 So:
 
 - **Cover whole utterances.** Put the wrappers people add to any command in `prefixes` and `suffixes` (politeness,
   "I want to", "can you"), and the forms of each command in its `phrases`.
 - **The phrase count multiplies.** Every command phrase is expanded with every prefix and suffix: 7 prefixes and 4
-  suffixes make each phrase 40 phrases (with none of each). Identical endings are merged, so the graph stays small,
-  but keep the expanded phrases under about 300,000 (the compiler prints the count) so compiling stays quick - prefer
-  a few separate patterns to long chains of optional groups (`[<show>] [my | the] [recent] (...)` multiplies fast).
-  One prefix and one suffix at most: "okay, can you show..." isn't covered.
-- **Short commands are the hardest to hear.** A one-word command ("bet", "fold") is misheard more than a phrase; give
-  people longer ways to say it, too. Short commands also score well on filler sounds: "thanks" and "hi" acted on
-  "hmm" and "huh" until the page learned to wait for the transcript of a short utterance and ignore a filler sound.
+  suffixes make each phrase 40 phrases (with none of each). Keep the expanded phrases under about 300,000 (the
+  compiler prints the count) so compiling stays quick - prefer a few separate patterns to long chains of optional
+  groups (`[<show>] [my | the] [recent] (...)` multiplies fast). One prefix and one suffix at most: "okay, can you
+  show..." isn't covered.
+- **Short commands are the hardest to hear.** A one-word command ("bet", "fold", "help") is misheard more than a
+  phrase; give people longer ways to say it, too.
+- **Endings get lost.** The recognizer often drops a word's ending - "withdrawals" heard as "withdrawal", "what I
+  spent" as "what I spend". Where both forms mean the command, accept both: `(withdrawal | withdrawals)`.
 - **People talk to a voice assistant like a person.** Give the site social commands - greetings, "how are you",
   thanks, compliments, goodbyes, and frustration ("you're useless", "that's not what I said") - so it answers
   them instead of staying silent, and an apology with a pointer to help is the right answer to frustration. Add
   near-miss "none" cases for them: "he's an idiot", "bye Mom, see you tonight", "thanks for dinner, honey".
-- **Phrases that begin everyday sentences can fire.** The command prior makes a phrase likely when the model gives
-  any chance that the utterance ends there: "can you help me" fires on "can you help me carry the groceries" when
-  the end of the sentence is unclear. Avoid commands that are the start of common requests to people, and test with
-  such none cases.
+- **Everyday sentences can match.** A gap matches inside them ("... help ..." fires on "can you help me carry the
+  groceries"), and a short command phrase can be a whole everyday remark ("okay", "what"). Test with such none
+  cases.
 - **One owner for each phrase, across the whole tree.** A phrase can't belong to two commands, even a child command
   and a top-level one. If "show my spending" is the withdrawals filter, it does nothing on the home page.
 
@@ -60,7 +60,7 @@ So:
 | `[words]` | optional | `show [me] my balance` |
 | `(a \| b)` | a choice | `(sign \| log) in` |
 | `<name>` | a word group from `words` | `<show> my balance` |
-| `...` | a gap of up to 3 words - text fallback only | `... help ...` |
+| `...` | a gap of up to 3 words | `... help ...` |
 | `{name:a-b}` | a number slot, a to b (default 0-1000); `${name:a-b}` for "$50" | `bet {amount:1-500}` |
 | `{list}` | a list slot - one of the list's values, a word of its own | `transfer to {payee}` |
 | `{list=V}` | a fixed value - no words, but the choice has the value | `save <amount> {payee=Savings}` |
@@ -68,10 +68,10 @@ So:
 Choices nest: `(show [me] | let me see)`. Choices and optional groups are whole words - write `(I've | I have)`, not
 `I('ve | have)`. Apostrophes are kept ("what's"); case and punctuation don't matter.
 
-**Numbers.** The model writes numbers as digits or words ("25", "twenty five"), with commas ("1,200"), and money
-with a dollar sign: "500 dollars" is often "$500". So write amounts as `(${amount:1-10000} | {amount:1-10000}
-dollars)` - a word group helps. Give every phrase with a slot the same continuation where you can: each different
-continuation after a slot gets its own copy of the slot's number graph (the compiled size shows it).
+**Numbers.** The recognizer writes numbers as digits ("500 dollars", "1200"), and the matcher reads number words as
+digits, too ("twenty five" is 25). Write amounts as `{amount:1-10000} dollars` (`${amount:1-10000}` also matches
+"$500", for typed text) - a word group helps. The expected phrases have every number in the first phrase of a
+pattern with a slot, and a sample of numbers in the others.
 
 **Questions.** If the site asks questions, write each question's answers under `questions` (`{"id": "yesNo",
 "description": ..., "answers": [...]}`). Answers are active only while the page asks, along with the other commands,
@@ -115,7 +115,7 @@ Read the choice model and write down, briefly, before any patterns:
 Write `test/<site>-dev.json`: about 10 to 15 phrasings per command, spread over the forms above, plus 30 or more
 "none" cases - **near misses** that use the site's words but aren't commands ("I should check my balance later",
 "did you transfer the rent?", remarks to someone else), **fillers and sounds** ("hmm", "uh huh", "um", "okay",
-"what?" - short sounds can score as a short command: "hmm" as "home"), and everyday remarks. Write them from the users' mindset, not
+"what?" - short sounds can be heard as a short command), and everyday remarks. Write them from the users' mindset, not
 from your patterns, and don't change a case to make it pass.
 
 ```json
@@ -158,23 +158,23 @@ Compile, then test: text first (instant), then spoken (minutes).
 ```sh
 make commands                                         # compile - fix any error
 node test/validate.mjs test/<site>-dev.json --text    # the text matcher on the cases as written
-node test/validate.mjs test/<site>-dev.json           # spoken by 8 voices: audio, text, and combined
+node test/validate.mjs test/<site>-dev.json           # spoken by 8 voices, heard, and matched
 ```
 
-The spoken report has, for each method, how often commands were acted on correctly, wrongly, or not at all, and how
-often "none" cases acted; then the failing phrases with what the model **heard**:
+The spoken report has how often commands were acted on correctly, wrongly, or not at all, and how often "none" cases
+acted; then the failing phrases with what was **heard**:
 
 - **Heard right, no match** - a gap in the patterns. Generalize: add the form or synonym the phrase shows (a word
   group, a prefix), not the test phrase word for word.
-- **Misheard, and the audio missed** - the speech model's limit, often a short word. A longer phrasing helps
-  people; there is no pattern fix for "help" heard as "health".
+- **Misheard** - the recognizer's limit, often a short word, or a lost ending (accept both forms, as above). A
+  longer phrasing helps people; there is no pattern fix for "help" heard as "how".
 - **A wrong command** - two commands overlap. Give the phrase to one, or drop it.
 - **A "none" case acted** - a phrase or gap too loose, or a command phrase that begins an everyday sentence ("can you
   help me ..."). Tighten it, or drop it.
 
-The targets (the validator's pass/fail): combined correct at least 90% (`--min-correct`), none acted at most 1%
-(`--max-false`). Iterate until the dev cases pass and the remaining failures are mishearings - then do the coverage
-check above. The report's "by threshold" line shows what another minChoice would do.
+The targets (the validator's pass/fail): correct at least 90% (`--min-correct`), none acted at most 1%
+(`--max-false`). Iterate until the dev cases pass or the remaining failures are mishearings - then do the coverage
+check above.
 
 ### 5. Measure on held-out cases, and report
 

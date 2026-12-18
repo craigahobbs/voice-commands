@@ -8,9 +8,7 @@ import {speak} from 'picovox';
 
 
 const params = new URLSearchParams(location.search);
-const voice = new VoiceCommands({
-    'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6), 'echoCancellation': params.get('echoCancellation') !== 'off'
-});
+const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'echoCancellation': params.get('echoCancellation') !== 'off'});
 const state = {
     'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': null, 'payee': null,
     'intro': localStorage.getItem('voiceIntro') !== 'off', 'short': localStorage.getItem('voiceReplies') === 'short', 'weather': null
@@ -352,12 +350,10 @@ async function offerHelp(question, {afterNearMisses = false} = {}) {
     return answer === 'no' ? reply('okay') : null;
 }
 
-// Near misses - utterances that seem meant as commands: close to one, but not close enough (the top choice at least 5%
-// likely), or begun like one ("Show me my mortgage" - at least two words, and half of them, begin a command's phrase).
-// After three within two minutes, with no command between, she offers help.
-const NEAR_MISS = 0.05;
-const isNearMiss = (transcript) => topProbability >= NEAR_MISS ||
-    (transcript.commandWords >= 2 && transcript.commandWords * 2 >= transcript.words);
+// Near misses - utterances that seem meant as commands: begun like one ("Show me my mortgage" - at least two words, and
+// half of them, begin like a command's phrase). After three within two minutes, with no command between, she offers
+// help.
+const isNearMiss = (transcript) => transcript.commandWords >= 2 && transcript.commandWords * 2 >= transcript.words;
 let nearMisses = [];
 function nearMiss() {
     const now = Date.now();
@@ -538,7 +534,7 @@ function showAdvanced(open) {
     layout.classList.toggle('advanced-open', open);
     document.getElementById('advanced').hidden = !open;
     advancedToggle.setAttribute('aria-expanded', String(open));
-    advancedToggle.title = open ? 'Hide the voice details' : 'Show the voice details: what was heard, the choices, and the settings';
+    advancedToggle.title = open ? 'Hide the voice details' : 'Show the voice details: what was heard, and the settings';
 }
 advancedToggle.addEventListener('click', () => {
     const open = !layout.classList.contains('advanced-open');
@@ -559,9 +555,7 @@ bargeIn.addEventListener('change', () => {
 
 // The voice panel
 const status = document.getElementById('voice-status');
-const threshold = document.getElementById('threshold');
 const pct = (value) => `${Math.round(100 * value)}%`;
-let speechEnded = 0;
 
 // Turn on voice commands, and introduce the site's voice
 async function turnOn() {
@@ -583,13 +577,6 @@ assistant.addEventListener('click', () => {
         turnOn();
     }
 });
-threshold.addEventListener('input', () => {
-    voice.minChoice = Number(threshold.value);
-    document.getElementById('threshold-value').textContent = pct(voice.minChoice);
-});
-threshold.value = voice.minChoice;
-document.getElementById('threshold-value').textContent = pct(voice.minChoice);
-
 voice.addEventListener('state', ({detail}) => {
     status.textContent = detail.message;
     showAssistant(detail.state);
@@ -616,7 +603,7 @@ microphoneSelect.addEventListener('change', () => {
     voice.start();
 });
 voice.addEventListener('progress', ({detail}) => {
-    status.textContent = `Loading the speech model: ${(detail.loaded / 1e6).toFixed(0)}${detail.total ? ` of ${(detail.total / 1e6).toFixed(0)}` : ''} MB`;
+    status.textContent = `Loading the speech model: ${(detail.loaded / 1e6).toFixed(1)}${detail.total ? ` of ${(detail.total / 1e6).toFixed(1)}` : ''} MB`;
     showAssistant('loading', detail.total ? `Loading ${pct(detail.loaded / detail.total)}` : 'Loading');
 });
 let levels = 0;
@@ -641,49 +628,13 @@ voice.addEventListener('speech', () => {
         showAssistant('hearing');
     }
 });
-voice.addEventListener('choices', ({detail}) => {
-    speechEnded = performance.now();
-    const top = detail.choices[0];
-    const acted = top && top.probability >= voice.minChoice;
-    topProbability = top?.probability ?? 0;
+voice.addEventListener('transcript', ({detail}) => {
     if (assistant.dataset.state === 'hearing') {
         showAssistant('listening');
     }
-    if (acted) {
-        showCaption({'heard': '…', 'said': ''});
-    }
-    const rows = [...detail.choices.slice(0, 5), {'id': 'none', 'probability': detail.none}];
-    document.getElementById('choices').innerHTML = rows.map((row, ix) => `
-        <tr class="${acted && ix === 0 ? 'acted' : ''}"><td>${row.id}</td>
-        <td class="bar"><div class="fill" style="width: ${pct(row.probability)}"></div></td><td class="pct">${pct(row.probability)}</td></tr>`).join('');
-    document.getElementById('timing').textContent =
-        `${detail.seconds.toFixed(1)} s of speech; choices ${detail.ms.toFixed(0)} ms after it ended (${detail.rows} decoder steps)`;
-    document.getElementById('heard').textContent = '…';
-    const item = document.createElement('li');
-    item.textContent = acted ? `${top.id} (${pct(top.probability)})` : `no action (${top ? `${top.id} ${pct(top.probability)}` : 'none'})`;
-    document.getElementById('history').prepend(item);
-    log.push({'event': 'choices', 'top': top?.id, 'probability': top?.probability, 'none': detail.none, 'ms': detail.ms, 'rows': detail.rows, 'seconds': detail.seconds, acted});
-});
-let topProbability = 0;
-voice.addEventListener('choice', ({detail}) => {
-    log.push({'event': 'choice', 'id': detail.id, 'values': detail.values, 'source': detail.source});
-    interrupt();
-    nearMisses = [];
-    if (detail.source === 'text') {
-        const item = document.getElementById('history').firstElementChild;
-        if (item) {
-            item.textContent = `${detail.id} (matched the words "${detail.text}")`;
-        }
-    }
-    Promise.resolve(actions[detail.id](detail.values)).then((said) => {
-        if (said !== null) {
-            say(said);
-        }
-    });
-});
-voice.addEventListener('transcript', ({detail}) => {
     document.getElementById('heard').textContent = `"${detail.text}"`;
-    if (voice.acted || (detail.match !== null && !detail.filler)) {
+    document.getElementById('timing').textContent = `${detail.seconds.toFixed(1)} s of speech, heard in ${detail.ms.toFixed(0)} ms`;
+    if (detail.acted || (detail.match !== null && !detail.filler)) {
         showCaption({'heard': `"${detail.text}"`});
     } else if (detail.echo !== null) {
         // She heard herself - not worth a caption
@@ -693,11 +644,21 @@ voice.addEventListener('transcript', ({detail}) => {
             nearMiss();
         }
     }
-    const item = document.getElementById('history').firstElementChild;
-    if (item) {
-        item.textContent += ` - "${detail.text}"${detail.filler ? ' (a filler sound - no action)' : ''}${detail.echo === null ? '' : ` (her own words: "${detail.echo}")`}`;
-    }
-    log.push({'event': 'transcript', 'text': detail.text, 'echo': detail.echo, 'ms': detail.ms, 'afterChoices': performance.now() - speechEnded});
+    const item = document.createElement('li');
+    item.textContent = `${detail.acted ? detail.match.id : 'no action'} - "${detail.text}"${detail.filler ? ' (a filler sound)' : ''}` +
+        `${detail.echo === null ? '' : ` (her own words: "${detail.echo}")`}`;
+    document.getElementById('history').prepend(item);
+    log.push({'event': 'transcript', 'text': detail.text, 'match': detail.match?.id ?? null, 'acted': detail.acted, 'echo': detail.echo, 'seconds': detail.seconds, 'ms': detail.ms});
+});
+voice.addEventListener('choice', ({detail}) => {
+    log.push({'event': 'choice', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    interrupt();
+    nearMisses = [];
+    Promise.resolve(actions[detail.id](detail.values)).then((said) => {
+        if (said !== null) {
+            say(said);
+        }
+    });
 });
 voice.addEventListener('question', ({detail}) => {
     log.push({'event': 'question', ...detail});
