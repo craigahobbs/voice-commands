@@ -2,6 +2,11 @@
 
 DOWNLOAD := build/download
 PORT ?= 8000
+
+# The address make run serves on - all of the computer's, so other devices on the network can load the demo (127.0.0.1
+# for this computer only). The microphone needs https or localhost, though: on another device, the page loads but can't
+# listen.
+BIND ?= 0.0.0.0
 PYTHON ?= python3
 
 
@@ -10,7 +15,7 @@ help:
 	@echo 'usage: make [model] [commands] [run] [test] [validate] [heldout] [browser-test] [reference-check] [clean]'
 	@echo '  model            - download Moonshine streaming tiny and build the int8 model files'
 	@echo '  commands         - compile commands.json to lib/commands.js'
-	@echo '  run              - serve the demo at http://localhost:$(PORT) (PORT=...)'
+	@echo '  run              - serve the demo at http://localhost:$(PORT), and to the network (PORT=..., BIND=...)'
 	@echo '  test             - run the unit tests (the responses, and the demo responses check)'
 	@echo '  validate         - validate the match model with the dev cases, spoken by 8 macOS voices'
 	@echo '  heldout          - measure the match model on the held-out cases, spoken by 28 macOS voices'
@@ -37,7 +42,7 @@ lib/commands.js: commands.json build/compileCommands.mjs $(DOWNLOAD)/tokenizer.j
 
 .PHONY: run
 run: model commands node_modules
-	python3 -m http.server $(PORT) --bind 127.0.0.1
+	python3 -m http.server $(PORT) --bind $(BIND)
 
 
 # PicoVox - the demo's speech

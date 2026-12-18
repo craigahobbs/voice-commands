@@ -18,7 +18,9 @@ the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for you
 make run
 ```
 
-Open http://localhost:8000 and click "Turn on voice". The microphone needs `localhost` or HTTPS.
+Open http://localhost:8000 and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
+the network too (`BIND=127.0.0.1` for this computer only), so another device can load the page at the computer's
+address - but not listen, without HTTPS.
 
 The first run downloads Moonshine streaming tiny from Hugging Face (176 MB, a pinned revision checked by SHA-256). It
 then builds the int8 model files in `model/` (49 MB, 45 MB gzipped), compiles `commands.json` to `lib/commands.js`,
