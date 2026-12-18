@@ -39,7 +39,12 @@ So:
   a few separate patterns to long chains of optional groups (`[<show>] [my | the] [recent] (...)` multiplies fast).
   One prefix and one suffix at most: "okay, can you show..." isn't covered.
 - **Short commands are the hardest to hear.** A one-word command ("bet", "fold") is misheard more than a phrase; give
-  people longer ways to say it, too.
+  people longer ways to say it, too. Short commands also score well on filler sounds: "thanks" and "hi" acted on
+  "hmm" and "huh" until the page learned to wait for the transcript of a short utterance and ignore a filler sound.
+- **People talk to a voice assistant like a person.** Give the site social commands - greetings, "how are you",
+  thanks, compliments, goodbyes, and frustration ("you're useless", "that's not what I said") - so it answers
+  them instead of staying silent, and an apology with a pointer to help is the right answer to frustration. Add
+  near-miss "none" cases for them: "he's an idiot", "bye Mom, see you tonight", "thanks for dinner, honey".
 - **Phrases that begin everyday sentences can fire.** The command prior makes a phrase likely when the model gives
   any chance that the utterance ends there: "can you help me" fires on "can you help me carry the groceries" when
   the end of the sentence is unclear. Avoid commands that are the start of common requests to people, and test with

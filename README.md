@@ -52,6 +52,8 @@ generated files are not in git.
 - **Text fallback.** When no command is likely enough, the page matches what the model heard (the transcript) to
   each command's regular expression - exact phrases, then patterns with gaps ("... balance").
 - **Context.** Commands under a page's command are active only on that page. Only the active commands are scored.
+- **Filler sounds.** A short utterance (under 1.5 s) waits for its transcript - about 65 ms - and doesn't act if it's
+  only a filler sound ("Hmm.", "Huh.", "Um."): short commands like "thanks" score well on them.
 - **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
   ignore the microphone while it speaks, so it doesn't hear itself - keep replies short.
 
@@ -113,6 +115,11 @@ button.onclick = () => voice.start();  // from a click, for microphone permissio
 A `choice` comes from the audio (`source: "audio"`) or, with `textMatch` (the default), from the transcript
 (`source: "text"`). `VoiceCommands.microphones()` and the `deviceId` property choose the microphone; if it disconnects,
 listening stops with an `error` event.
+
+The demo shows one way to present it: a voice button in the header - a microphone orb that turns blue while
+listening, with a ring that follows your voice and bars while it speaks - and captions under it with what it heard
+and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, the threshold, and
+each utterance's choices.
 
 
 ## Spoken responses and styles
@@ -184,9 +191,11 @@ balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances
 - **False triggers.** "hmm" heard as "home" (7 of 28 voices), "uh huh" as home (1), and "can you help me carry the
   groceries in" as help (4). The skill now asks for filler "none" cases, so the held-out fillers are no longer unseen.
 
-**Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, and the
-settings commands; 8 voices): 94% correct (audio alone 93%, text alone 77%), 3 of 368 "none" cases acted. By
-voice, from 73% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard as "grads for").
+**Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
+settings commands, and the social commands; 8 voices): 94% correct (audio alone 93%, text alone 79%), 3 of 416 "none"
+cases acted. By voice, from 77% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard
+as "grads for"). The social commands are 96-100% correct; before the filler rule, "hmm" acted as "thanks" and "huh" as
+"greeting", doubling the "none" cases that acted.
 
 **Numbers.** Audio scoring finds numbers the transcript gets wrong: "Transfer 250 dollars to savings" was heard as
 "Transfer to 150" by 6 of 8 voices, and the audio scoring chose 250 for 4 of them. A test match model of bets and

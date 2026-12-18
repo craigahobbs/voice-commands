@@ -249,6 +249,57 @@
             "longer answers please",
             "go back to normal answers",
             "use regular responses"
+        ],
+        "greeting": [
+            "hello",
+            "hi there",
+            "good morning",
+            "hey",
+            "good evening",
+            "hello Demo Bank"
+        ],
+        "howAreYou": [
+            "how are you",
+            "how's it going",
+            "how are you doing today",
+            "hi, how are you",
+            "what's up"
+        ],
+        "thanks": [
+            "thanks",
+            "thank you",
+            "thank you so much",
+            "I appreciate it",
+            "thanks for your help",
+            "that's very helpful"
+        ],
+        "compliment": [
+            "good job",
+            "you're awesome",
+            "nice work",
+            "well done",
+            "that's perfect",
+            "you're so helpful"
+        ],
+        "goodbye": [
+            "goodbye",
+            "bye",
+            "see you later",
+            "have a nice day",
+            "that's all for now",
+            "good night"
+        ],
+        "frustration": [
+            "you're useless",
+            "stupid computer",
+            "this is ridiculous",
+            "you suck",
+            "shut up",
+            "damn it",
+            "that's not what I said",
+            "you never listen",
+            "what the heck",
+            "you're so annoying"
         ]
     },
     "none": [
@@ -284,11 +335,9 @@
         "I spent too much on coffee",
         "okay",
         "yes",
-        "thanks",
         "wait a second",
         "how much money do you have",
         "can you hear me",
-        "hello",
         "we need to save more money",
         "don't forget to cancel the gym membership",
         "I'll sign in later",
@@ -297,6 +346,14 @@
         "the history test was hard",
         "let's sign up for the gym",
         "please listen to me",
-        "that was a balanced meal"
+        "that was a balanced meal",
+        "he did a good job on the fence",
+        "he's an idiot",
+        "say thank you to grandma",
+        "bye mom, see you tonight",
+        "thanks for dinner, honey",
+        "the movie was terrible",
+        "I said hello to the neighbor",
+        "how's your mother doing"
     ]
 }

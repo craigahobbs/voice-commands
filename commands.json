@@ -213,6 +213,57 @@
             "(talk | say) more",
             "(go back to | back to) (normal | full | regular) (replies | answers | responses)",
             "you can (talk | say) more"
+        ]},
+        {"id": "greeting", "description": "say hello to the voice assistant", "examples": ["hello", "good morning"], "phrases": [
+            "(hello | hi | hey) [there] [Demo Bank]",
+            "[(hello | hi | hey) [there]] good (morning | afternoon | evening)",
+            "howdy",
+            "greetings"
+        ]},
+        {"id": "howAreYou", "description": "ask the voice assistant how it is", "examples": ["how are you"], "phrases": [
+            "[(hello | hi | hey) [there]] how are you [doing] [today]",
+            "[(hello | hi | hey) [there]] how's it going",
+            "how are things [going]",
+            "how have you been",
+            "what's up"
+        ]},
+        {"id": "thanks", "description": "thank the voice assistant", "examples": ["thank you"], "phrases": [
+            "(thank you | thanks) [so much | very much | a lot | a bunch]",
+            "(many | big) thanks",
+            "[I] [really] appreciate (it | that | your help | the help)",
+            "(thank you | thanks) for (your help | the help | helping [me])",
+            "(that's | that was) [very | really] helpful",
+            "cheers"
+        ]},
+        {"id": "compliment", "description": "compliment the voice assistant", "examples": ["good job"], "phrases": [
+            "(good | great | nice) (job | work)",
+            "well done",
+            "(you're | you are) (awesome | amazing | great | the best | so smart | so helpful | very helpful | brilliant | wonderful)",
+            "(that's | that was) (great | awesome | amazing | perfect | excellent)",
+            "I love you"
+        ]},
+        {"id": "goodbye", "description": "say goodbye to the voice assistant", "examples": ["goodbye"], "phrases": [
+            "(goodbye | good bye | bye | bye bye | so long | take care)",
+            "see (you | ya) [later | soon | tomorrow]",
+            "good night",
+            "have a (good | nice | great) (day | night | evening | one)",
+            "that's all [for now]",
+            "I'm (done | all done) [for now | for today]"
+        ]},
+        {"id": "frustration", "description": "the person is frustrated with, or insults, the voice assistant", "examples": ["you're useless"], "phrases": [
+            "(you're | you are) (stupid | dumb | useless | an idiot | terrible | the worst | hopeless | broken | [so] annoying)",
+            "(stupid | dumb | useless) (computer | machine | thing | robot | website | site | assistant)",
+            "this is (stupid | dumb | useless | ridiculous | annoying | terrible)",
+            "you suck",
+            "(this | it) sucks",
+            "(idiot | moron)",
+            "shut up",
+            "screw (you | this | it)",
+            "(damn | darn) (it | you)",
+            "what the (hell | heck)",
+            "(why | how) are you so (stupid | dumb | bad)",
+            "[no] (that's | that is) (wrong | not what I said | not what I asked [for])",
+            "you (never | don't) (listen | understand | get it right)"
         ]}
     ]
 }

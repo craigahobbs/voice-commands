@@ -228,8 +228,24 @@ const actions = {
     'normalReplies': () => {
         setShort(false);
         return reply('normalReplies');
-    }
+    },
+    'greeting': () => reply('greeting', {'timeOfDay': timeOfDay()}),
+    'howAreYou': () => reply('howAreYou'),
+    'thanks': () => reply('thanks'),
+    'compliment': () => reply('compliment'),
+    'goodbye': () => reply('goodbye', {'timeOfDay': timeOfDay()}),
+    'frustration': () => reply('frustration')
 };
+
+
+// Morning, afternoon, or evening
+function timeOfDay() {
+    const hour = new Date().getHours();
+    if (hour >= 5 && hour < 12) {
+        return 'morning';
+    }
+    return hour >= 12 && hour < 17 ? 'afternoon' : 'evening';
+}
 
 
 // The settings - the introduction, and short replies
@@ -318,6 +334,7 @@ let speechContext = null;
 let speech = null;
 function say(text) {
     document.getElementById('said').textContent = text;
+    showCaption({'said': text});
     log.push({'event': 'said', text});
     if (!document.getElementById('speak').checked) {
         return Promise.resolve();
@@ -326,12 +343,70 @@ function say(text) {
     speechContext ??= new AudioContext({'sampleRate': 24000});
     speech = speak(text, {...responses.speech(), 'context': speechContext});
     voice.hold(speech.finished);
+    showAssistant('speaking');
+    const finished = speech;
+    speech.finished.finally(() => {
+        if (speech === finished) {
+            showAssistant(voice.listening ? 'listening' : 'off');
+        }
+    });
     return speech.finished.catch((error) => log.push({'event': 'error', 'message': `speech: ${error.message}`}));
 }
 
 
+// The voice assistant button - its state: off, loading, listening, hearing (you're talking), or speaking
+const assistant = document.getElementById('assistant');
+const assistantLabels = {'off': 'Turn on voice', 'loading': 'Starting', 'listening': 'Listening', 'hearing': 'Listening', 'speaking': 'Speaking'};
+function showAssistant(state, label = assistantLabels[state]) {
+    assistant.dataset.state = state;
+    assistant.setAttribute('aria-pressed', String(state !== 'off'));
+    document.getElementById('assistant-label').textContent = label;
+    if (state !== 'hearing') {
+        assistant.style.setProperty('--level', '0');
+    }
+}
+
+// The captions - what she heard and what she said, shown for a few seconds
+const caption = document.getElementById('caption');
+let captionTimer = null;
+function showCaption({heard, said, quiet = false}) {
+    if (heard !== undefined) {
+        document.getElementById('caption-heard').textContent = heard;
+    }
+    if (said !== undefined) {
+        const saidElement = document.getElementById('caption-said');
+        saidElement.textContent = said;
+        saidElement.classList.toggle('quiet', quiet);
+    }
+    caption.hidden = false;
+    caption.classList.remove('fading');
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => {
+        caption.classList.add('fading');
+        captionTimer = setTimeout(() => {
+            caption.hidden = true;
+        }, 300);
+    }, 7000);
+}
+
+// The advanced panel - collapsed unless you opened it (or ?debug)
+const layout = document.getElementById('layout');
+const advancedToggle = document.getElementById('advanced-toggle');
+function showAdvanced(open) {
+    layout.classList.toggle('advanced-open', open);
+    document.getElementById('advanced').hidden = !open;
+    advancedToggle.setAttribute('aria-expanded', String(open));
+    advancedToggle.title = open ? 'Hide the voice details' : 'Show the voice details: what was heard, the choices, and the settings';
+}
+advancedToggle.addEventListener('click', () => {
+    const open = !layout.classList.contains('advanced-open');
+    localStorage.setItem('voiceAdvanced', open ? 'open' : 'closed');
+    showAdvanced(open);
+});
+showAdvanced(localStorage.getItem('voiceAdvanced') === 'open' || params.has('debug'));
+
+
 // The voice panel
-const toggle = document.getElementById('voice-toggle');
 const status = document.getElementById('voice-status');
 const threshold = document.getElementById('threshold');
 const pct = (value) => `${Math.round(100 * value)}%`;
@@ -342,10 +417,12 @@ async function turnOn() {
     await voice.start();
     if (voice.listening && state.intro) {
         say(reply('intro'));
+    } else if (voice.listening) {
+        showCaption({'heard': '', 'said': 'Listening - try "show my balance" or "help".', 'quiet': true});
     }
 }
 
-toggle.addEventListener('click', () => {
+assistant.addEventListener('click', () => {
     // Make the speech audio context in the click, so the browser lets it play later
     speechContext ??= new AudioContext({'sampleRate': 24000});
     speechContext.resume();
@@ -364,7 +441,9 @@ document.getElementById('threshold-value').textContent = pct(voice.minChoice);
 
 voice.addEventListener('state', ({detail}) => {
     status.textContent = detail.message;
-    toggle.textContent = detail.state === 'off' ? 'Turn on voice' : 'Turn off voice';
+    showAssistant(detail.state);
+    assistant.title = detail.state === 'off' ? 'Talk to Demo Bank - speech is recognized in this page, and no audio leaves your computer'
+        : `Turn off voice (${detail.message})`;
     log.push({'event': 'state', ...detail});
     if (detail.state === 'listening') {
         showMicrophones(detail.deviceId);
@@ -387,6 +466,7 @@ microphoneSelect.addEventListener('change', () => {
 });
 voice.addEventListener('progress', ({detail}) => {
     status.textContent = `Loading the speech model: ${(detail.loaded / 1e6).toFixed(0)}${detail.total ? ` of ${(detail.total / 1e6).toFixed(0)}` : ''} MB`;
+    showAssistant('loading', detail.total ? `Loading ${pct(detail.loaded / detail.total)}` : 'Loading');
 });
 let levels = 0;
 if (params.has('debug')) {
@@ -399,15 +479,27 @@ voice.addEventListener('level', ({detail}) => {
     const level = document.getElementById('voice-level');
     level.style.width = `${Math.max(0, Math.min(100, (detail.level + 70) * 1.6))}%`;
     level.classList.toggle('speaking', detail.speaking);
+    if (assistant.dataset.state === 'hearing') {
+        assistant.style.setProperty('--level', Math.max(0, Math.min(1, (detail.level - detail.noise) / 30)).toFixed(2));
+    }
     document.getElementById('voice-noise').textContent = `level ${detail.level.toFixed(0)} dB, noise floor ${detail.noise.toFixed(0)} dB${detail.speaking ? ', hearing speech' : ''}`;
 });
 voice.addEventListener('speech', () => {
     document.getElementById('heard').textContent = 'Listening…';
+    if (assistant.dataset.state === 'listening') {
+        showAssistant('hearing');
+    }
 });
 voice.addEventListener('choices', ({detail}) => {
     speechEnded = performance.now();
     const top = detail.choices[0];
     const acted = top && top.probability >= voice.minChoice;
+    if (assistant.dataset.state === 'hearing') {
+        showAssistant('listening');
+    }
+    if (acted) {
+        showCaption({'heard': '…', 'said': ''});
+    }
     const rows = [...detail.choices.slice(0, 5), {'id': 'none', 'probability': detail.none}];
     document.getElementById('choices').innerHTML = rows.map((row, ix) => `
         <tr class="${acted && ix === 0 ? 'acted' : ''}"><td>${row.id}</td>
@@ -436,14 +528,20 @@ voice.addEventListener('choice', ({detail}) => {
 });
 voice.addEventListener('transcript', ({detail}) => {
     document.getElementById('heard').textContent = `"${detail.text}"`;
+    if (voice.acted || (detail.match !== null && !detail.filler)) {
+        showCaption({'heard': `"${detail.text}"`});
+    } else {
+        showCaption({'heard': `"${detail.text}"`, 'said': 'Not a command - say "help" to see what you can say.', 'quiet': true});
+    }
     const item = document.getElementById('history').firstElementChild;
     if (item) {
-        item.textContent += ` - "${detail.text}"`;
+        item.textContent += ` - "${detail.text}"${detail.filler ? ' (a filler sound - no action)' : ''}`;
     }
     log.push({'event': 'transcript', 'text': detail.text, 'ms': detail.ms, 'afterChoices': performance.now() - speechEnded});
 });
 voice.addEventListener('error', ({detail}) => {
     status.textContent = `Error: ${detail.message}`;
+    showCaption({'heard': '', 'said': detail.message, 'quiet': true});
     log.push({'event': 'error', ...detail});
 });
 

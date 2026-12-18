@@ -21,7 +21,13 @@
         "introOff": "Okay, I won't introduce myself.",
         "introOn": "Okay, I'll introduce myself when voice turns on.",
         "shortReplies": "Okay, I'll keep it short.",
-        "normalReplies": "Okay, I'll say more."
+        "normalReplies": "Okay, I'll say more.",
+        "greeting": ["Good {timeOfDay}! How can I help?", "Hi! What can I do for you?"],
+        "howAreYou": ["I'm doing well, thanks for asking. How can I help?", "I'm great, thanks! What can I do for you?"],
+        "thanks": ["You're welcome!", "My pleasure.", "Happy to help."],
+        "compliment": ["Thank you! That's kind of you.", "Thanks! I'm happy to help."],
+        "goodbye": ["Goodbye! Have a nice {timeOfDay}.", "Bye for now!"],
+        "frustration": ["Sorry about that. Say help to see what you can say.", "I'm sorry. Say help to see what I can do."]
     },
     "styles": [
         {"id": "short", "description": "Short replies", "speech": {"rate": 1.1}, "responses": {
@@ -43,14 +49,22 @@
             "weatherNoLocation": "I need your location.",
             "introOff": "Okay.",
             "introOn": "Okay.",
-            "shortReplies": "Okay."
+            "shortReplies": "Okay.",
+            "greeting": "Hi.",
+            "howAreYou": "Good, thanks.",
+            "thanks": "Sure.",
+            "compliment": "Thanks!",
+            "goodbye": "Bye.",
+            "frustration": "Sorry. Say help for commands."
         }},
         {"id": "holidays", "description": "Winter holidays, December 15 to January 2", "from": "12-15", "to": "01-02", "responses": {
             "intro": [
                 "Happy holidays! I'm Demo Bank's voice assistant. How can I help?",
                 "Season's greetings! I'm Demo Bank's voice assistant. What can I do for you?"
             ],
-            "signOut": ["Signed out. Happy holidays!", "Signed out. Enjoy the holidays!"]
+            "signOut": ["Signed out. Happy holidays!", "Signed out. Enjoy the holidays!"],
+            "greeting": ["Happy holidays! How can I help?", "Season's greetings! What can I do for you?"],
+            "goodbye": ["Happy holidays!", "Enjoy the holidays!"]
         }},
         {"id": "saveMore", "description": "Save More Month, January 2027 (a campaign)", "from": "2027-01-01", "to": "2027-01-31", "responses": {
             "transferToSavings": "Transfer {amount} dollars to savings. Happy Save More Month!"

@@ -17,7 +17,7 @@
 // values, the slot values must match, too ({"phrase": "Bet 50.", "values": {"amount": 50}}). Child commands are tested
 // on their parent's page (context); top-level commands and "none" on the home page. Spoken audio is cached in
 // test/cache/.
-import {CommandChooser, normalizeText} from '../lib/chooser.js';
+import {CommandChooser, isFiller, normalizeText} from '../lib/chooser.js';
 import {Moonshine, parseSafetensors} from '../lib/moonshine.js';
 import {QUICK_VOICES, VOICES} from './voices.mjs';
 import {Tokenizer, compileCommands, expandPhrase} from '../build/compileCommands.mjs';
@@ -64,13 +64,15 @@ for (const phrase of cases.none ?? []) {
 const contextOf = (model, id) => model.compiled.commands.find((command) => command.id === id)?.parent ?? null;
 
 
-// Score one utterance's audio (or transcript only) with a model: {audio: {id, probability}, text: {id, exact} | null}
-function score(model, item, transcription, heard) {
+// Score one utterance's audio (or transcript only) with a model: {audio: {id, probability, filler}, text: {id, exact} | null}
+// - like the page, a short utterance (under 1.5 s) whose transcript is a filler sound ("hmm") doesn't act
+function score(model, item, transcription, heard, seconds) {
     model.chooser.setContext(item.expect === null ? null : contextOf(model, item.expect));
-    const result = {'text': model.chooser.matchText(heard ?? item.phrase)};
+    const filler = typeof heard === 'string' && isFiller(heard);
+    const result = {'text': filler ? null : model.chooser.matchText(heard ?? item.phrase)};
     if (transcription !== null) {
         const {choices, none} = model.chooser.choose(model.model, transcription, {boost});
-        result.audio = {'id': choices[0].id, 'probability': choices[0].probability, none, 'values': choices[0].values};
+        result.audio = {'id': choices[0].id, 'probability': choices[0].probability, none, 'values': choices[0].values, 'filler': filler && seconds < 1.5};
     }
     return result;
 }
@@ -111,7 +113,7 @@ if (worker !== null) {
         transcription.push(audio);
         transcription.finish();
         const heard = model.detokenize(model.decode(transcription, 64).tokens);
-        const results = models.map((item) => score(item, utterance, transcription, heard));
+        const results = models.map((item) => score(item, utterance, transcription, heard, speech.length / 16000));
         console.log(JSON.stringify({ix, heard, results}));
     }
     process.exit(0);
@@ -207,10 +209,10 @@ if (option('json', null) !== null) {
 
 // The report - for each model and method, how often commands were acted on correctly and how often "none" acted
 const methods = {
-    'audio': ({audio}) => (audio.probability >= threshold ? audio : null),
+    'audio': ({audio}) => (audio.probability >= threshold && !audio.filler ? audio : null),
     'text, exact': ({text}) => (text?.exact ? text : null),
     'text': ({text}) => text,
-    'audio, then text': ({audio, text}) => (audio.probability >= threshold ? audio : text)
+    'audio, then text': ({audio, text}) => (audio.probability >= threshold ? (audio.filler ? null : audio) : text)
 };
 const commandTotal = results.filter(({ix}) => utterances[ix].expect !== null).length;
 const noneTotal = results.length - commandTotal;
@@ -248,7 +250,7 @@ for (const [modelIndex, model] of models.entries()) {
         let correct = 0;
         let falseTriggers = 0;
         for (const {ix, results: {[modelIndex]: {audio, text}}} of results) {
-            const choice = audio.probability >= level ? audio : text;
+            const choice = audio.probability >= level ? (audio.filler ? null : audio) : text;
             if (utterances[ix].expect === null) {
                 falseTriggers += choice === null ? 0 : 1;
             } else {

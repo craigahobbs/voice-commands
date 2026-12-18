@@ -17,12 +17,27 @@
             <a href="#/help">Help</a>
         </nav>
         <span id="account"></span>
+        <button id="assistant" class="assistant" type="button" data-state="off" aria-pressed="false"
+            title="Talk to Demo Bank - speech is recognized in this page, and no audio leaves your computer">
+            <span class="orb" aria-hidden="true">
+                <svg class="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                <span class="bars"><i></i><i></i><i></i></span>
+            </span>
+            <span id="assistant-label" class="label">Turn on voice</span>
+        </button>
+        <div id="caption" class="caption" role="status" aria-live="polite" hidden>
+            <p id="caption-heard" class="caption-heard"></p>
+            <p id="caption-said" class="caption-said"></p>
+        </div>
     </header>
-    <div class="layout">
+    <div id="layout" class="layout">
         <main id="page"></main>
         <aside id="voice">
-            <h2>Voice commands</h2>
-            <button id="voice-toggle" type="button">Turn on voice</button>
+            <button id="advanced-toggle" class="rail" type="button" aria-expanded="false" aria-controls="advanced">
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                <span>Advanced</span>
+            </button>
+            <div id="advanced" hidden>
             <p id="voice-status" class="status">Off. Speech is recognized in this page - no audio leaves your computer.</p>
             <div class="meter" aria-hidden="true"><div id="voice-level"></div></div>
             <p id="voice-noise" class="timing"></p>
@@ -49,6 +64,7 @@
                 <h3>History</h3>
                 <ol id="history"></ol>
             </section>
+            </div>
         </aside>
     </div>
     <script type="importmap">{"imports": {"picovox": "./node_modules/picovox/lib/index.js"}}</script>
