@@ -20,7 +20,15 @@ make run
 
 Open http://localhost:8000 and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
 the network too (`BIND=127.0.0.1` for this computer only), so another device can load the page at the computer's
-address - but not listen, without HTTPS.
+address - but not listen. For that, use HTTPS:
+
+```sh
+make run-https
+```
+
+It makes a self-signed certificate for the computer's network address (`build/https/`), and serves at
+https://192.168.1.66:8443/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
+once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit this website".
 
 The first run downloads Moonshine streaming tiny from Hugging Face (176 MB, a pinned revision checked by SHA-256). It
 then builds the int8 model files in `model/` (49 MB, 45 MB gzipped), compiles `commands.json` to `lib/commands.js`,
@@ -357,6 +365,7 @@ Safari and Firefox are not tested.
 - `lib/audio.js` - resampler and voice detector
 - `build/buildModel.mjs` - downloads the model and builds the int8 model files
 - `build/compileCommands.mjs` - the command compiler and tokenizer
+- `build/serveHttps.py` - `make run-https`'s server
 - `.claude/skills/voice-match-model/` - the skill for writing match models
 - `test/` - the validator, the browser test, the unit tests, and the reference checks; `test/bank-dev.json` and
   `test/bank-heldout.json` - the demo's dev and held-out cases; `test/models/` - a test match model with number slots

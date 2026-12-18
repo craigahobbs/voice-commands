@@ -1,5 +1,6 @@
 # Built by make (see README.md)
 /build/download/
+/build/https/
 /model/
 /lib/commands.js
 /test/session/

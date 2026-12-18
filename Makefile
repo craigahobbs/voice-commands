@@ -7,6 +7,11 @@ PORT ?= 8000
 # for this computer only). The microphone needs https or localhost, though: on another device, the page loads but can't
 # listen.
 BIND ?= 0.0.0.0
+
+# make run-https - the demo over HTTPS, for the microphone on other devices: a self-signed certificate for this
+# computer's network address (HOST)
+HTTPS_PORT ?= 8443
+HOST ?= $(shell ipconfig getifaddr en0 2>/dev/null || hostname)
 PYTHON ?= python3
 
 
@@ -16,6 +21,8 @@ help:
 	@echo '  model            - download Moonshine streaming tiny and build the int8 model files'
 	@echo '  commands         - compile commands.json to lib/commands.js'
 	@echo '  run              - serve the demo at http://localhost:$(PORT), and to the network (PORT=..., BIND=...)'
+	@echo '  run-https        - serve the demo at https://$(HOST):$(HTTPS_PORT), for the microphone on other devices'
+	@echo '                     (a self-signed certificate - accept the warning once on each device)'
 	@echo '  test             - run the unit tests (the responses, and the demo responses check)'
 	@echo '  validate         - validate the match model with the dev cases, spoken by 8 macOS voices'
 	@echo '  heldout          - measure the match model on the held-out cases, spoken by 28 macOS voices'
@@ -43,6 +50,17 @@ lib/commands.js: commands.json build/compileCommands.mjs $(DOWNLOAD)/tokenizer.j
 .PHONY: run
 run: model commands node_modules
 	python3 -m http.server $(PORT) --bind $(BIND)
+
+.PHONY: run-https
+run-https: model commands node_modules build/https/$(HOST).pem
+	@echo 'Open https://$(HOST):$(HTTPS_PORT)/ - accept the certificate warning once on each device'
+	python3 build/serveHttps.py $(HTTPS_PORT) $(BIND) build/https/$(HOST).pem build/https/$(HOST).key
+
+build/https/$(HOST).pem:
+	mkdir -p build/https
+	openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj '/CN=voice-commands demo' \
+		-addext 'subjectAltName=$(if $(shell echo '$(HOST)' | grep -E '^[0-9.]+$$'),IP,DNS):$(HOST),DNS:localhost' \
+		-keyout build/https/$(HOST).key -out $@ 2>/dev/null
 
 
 # PicoVox - the demo's speech

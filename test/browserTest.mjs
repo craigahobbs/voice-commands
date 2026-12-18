@@ -16,7 +16,10 @@ const port = 9300 + Math.floor(Math.random() * 600);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,900',
     '--no-default-browser-check', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
-    `--use-file-for-fake-audio-capture=${wav}${process.env.NOLOOP ?? "%noloop"}`, '--autoplay-policy=no-user-gesture-required', '--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox', 'about:blank'
+    `--use-file-for-fake-audio-capture=${wav}${process.env.NOLOOP ?? "%noloop"}`, '--autoplay-policy=no-user-gesture-required', '--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox',
+    // make run-https's self-signed certificate
+    ...(url.startsWith('https:') ? ['--ignore-certificate-errors'] : []),
+    'about:blank'
 ], {'stdio': 'ignore'});
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 try {
