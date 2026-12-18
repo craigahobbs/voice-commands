@@ -81,6 +81,9 @@ slots - "How much?" is answered by `"[make it | how about] <amount>"`, "To whom?
 ask for a value a command left out. Test answers with dev cases (their context is the question), commands said while a
 question is open (`{"phrase": "never mind", "question": "howMuch"}` - on the command's page, with the question open),
 and "none" cases with a question open (`{"phrase": "let me think", "context": "transfer", "question": "howMuch"}`).
+People answer while she's still asking (barge-in), and the page takes her own words out of what it hears over her
+speech - so an answer made only of the question's words ("send it" over "Send it?") counts only after she stops. Give
+each question answers that aren't in it ("yes", "go ahead"), and test answers over her with `node test/echo.mjs`.
 
 **Fixed values.** When a phrase implies a value without saying it, give it with `{list=Value}`: "save 50 dollars"
 is a transfer to savings (`"(save | deposit) <amount> {payee=Savings}"`), and "pay the rent" is to the landlord.

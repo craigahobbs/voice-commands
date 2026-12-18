@@ -8,7 +8,9 @@ import {speak} from 'picovox';
 
 
 const params = new URLSearchParams(location.search);
-const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6)});
+const voice = new VoiceCommands({
+    'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6), 'echoCancellation': params.get('echoCancellation') !== 'off'
+});
 const state = {
     'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': null, 'payee': null,
     'intro': localStorage.getItem('voiceIntro') !== 'off', 'short': localStorage.getItem('voiceReplies') === 'short', 'weather': null
@@ -284,11 +286,19 @@ const actions = {
 };
 
 
-// Ask a question - say it, then listen for the answer: its choice ({id, values}), or null (no answer in time, or another
-// command instead)
-async function ask(text, question) {
-    await say(text);
-    return voice.ask(question);
+// Stop speaking - you talked over her, and a command or answer acted
+function interrupt() {
+    if (speaking !== null) {
+        log.push({'event': 'interrupted', 'text': speaking});
+        speaking = null;
+        speech.stop();
+    }
+}
+
+// Ask a question - say it, listening for the answer as she does: its choice ({id, values}), or null (no answer in time,
+// or another command instead)
+function ask(text, question) {
+    return voice.ask(question, {'after': say(text)});
 }
 
 // Ask a yes-or-no question - 'yes', 'no', or null
@@ -454,10 +464,11 @@ async function placeName(latitude, longitude) {
 }
 
 
-// Say something - the site's voice, PicoVox's female voice - while the voice commands ignore the microphone. Keep it
-// short: the next command waits until it's said.
+// Say something - the site's voice, PicoVox's female voice. You can talk over her (barge-in): a command or an answer
+// stops her.
 let speechContext = null;
 let speech = null;
+let speaking = null;
 function say(text) {
     document.getElementById('said').textContent = text;
     showCaption({'said': text});
@@ -468,11 +479,13 @@ function say(text) {
     speech?.stop();
     speechContext ??= new AudioContext({'sampleRate': 24000});
     speech = speak(text, {...responses.speech(), 'context': speechContext});
-    voice.hold(speech.finished);
+    voice.speaking(text, speech.finished);
     showAssistant('speaking');
+    speaking = text;
     const finished = speech;
     speech.finished.finally(() => {
         if (speech === finished) {
+            speaking = null;
             showAssistant(voice.listening ? 'listening' : 'off');
         }
     });
@@ -533,6 +546,15 @@ advancedToggle.addEventListener('click', () => {
     showAdvanced(open);
 });
 showAdvanced(localStorage.getItem('voiceAdvanced') === 'open' || params.has('debug'));
+
+// Barge-in - talking over her - unless turned off (?bargeIn=off, or the checkbox, remembered)
+const bargeIn = document.getElementById('barge-in');
+bargeIn.checked = (params.get('bargeIn') ?? localStorage.getItem('voiceBargeIn')) !== 'off';
+voice.bargeIn = bargeIn.checked;
+bargeIn.addEventListener('change', () => {
+    voice.bargeIn = bargeIn.checked;
+    localStorage.setItem('voiceBargeIn', bargeIn.checked ? 'on' : 'off');
+});
 
 
 // The voice panel
@@ -645,6 +667,7 @@ voice.addEventListener('choices', ({detail}) => {
 let topProbability = 0;
 voice.addEventListener('choice', ({detail}) => {
     log.push({'event': 'choice', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    interrupt();
     nearMisses = [];
     if (detail.source === 'text') {
         const item = document.getElementById('history').firstElementChild;
@@ -662,6 +685,8 @@ voice.addEventListener('transcript', ({detail}) => {
     document.getElementById('heard').textContent = `"${detail.text}"`;
     if (voice.acted || (detail.match !== null && !detail.filler)) {
         showCaption({'heard': `"${detail.text}"`});
+    } else if (detail.echo !== null) {
+        // She heard herself - not worth a caption
     } else {
         showCaption({'heard': `"${detail.text}"`, 'said': 'Not a command - say "help" to see what you can say.', 'quiet': true});
         if (!detail.filler && voice.question === null && isNearMiss(detail)) {
@@ -670,9 +695,9 @@ voice.addEventListener('transcript', ({detail}) => {
     }
     const item = document.getElementById('history').firstElementChild;
     if (item) {
-        item.textContent += ` - "${detail.text}"${detail.filler ? ' (a filler sound - no action)' : ''}`;
+        item.textContent += ` - "${detail.text}"${detail.filler ? ' (a filler sound - no action)' : ''}${detail.echo === null ? '' : ` (her own words: "${detail.echo}")`}`;
     }
-    log.push({'event': 'transcript', 'text': detail.text, 'ms': detail.ms, 'afterChoices': performance.now() - speechEnded});
+    log.push({'event': 'transcript', 'text': detail.text, 'echo': detail.echo, 'ms': detail.ms, 'afterChoices': performance.now() - speechEnded});
 });
 voice.addEventListener('question', ({detail}) => {
     log.push({'event': 'question', ...detail});
@@ -681,6 +706,7 @@ voice.addEventListener('question', ({detail}) => {
 });
 voice.addEventListener('answer', ({detail}) => {
     log.push({'event': 'answer', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    interrupt();
     nearMisses = [];
 });
 for (const button of document.querySelectorAll('[data-answer]')) {

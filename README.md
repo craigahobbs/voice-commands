@@ -123,7 +123,7 @@ const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': 
 voice.addEventListener('choices', ({detail}) => console.log(detail.choices, detail.none));  // every utterance
 voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
 voice.setContext('transactions');  // the current page's command ID
-voice.hold(playback.finished);  // ignore the microphone while the page speaks
+voice.speaking(text, playback.finished);  // the page is saying text - you can talk over it
 button.onclick = () => voice.start();  // from a click, for microphone permission
 ```
 
@@ -133,16 +133,16 @@ listening stops with an `error` event.
 
 ## Conversations
 
-A site can ask a question and listen for the answer. Say the question, then ask:
+A site can ask a question and listen for the answer - while it asks:
 
 ```js
-await say('Transfer 50 dollars to Mom. Send it?');
-const answer = await voice.ask('yesNo');  // {id: 'yes', ...}, or null
+const said = say('Transfer 50 dollars to Mom. Send it?');
+const answer = await voice.ask('yesNo', {'after': said});  // {id: 'yes', ...}, or null
 ```
 
 While the question is open, its answers are active along with the other commands - an answer resolves the promise
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
-the question; and the question closes after 8 seconds without an answer. `voice.answer('yes')` answers from a button.
+the question; and the question closes 8 seconds after it's said, without an answer. `voice.answer('yes')` answers from a button.
 Few answers active means accurate answers - in the dev cases, "yes" is 99% correct, "no" 100%, amounts 95% (with
 the right value), and payees 92%.
 
@@ -165,12 +165,44 @@ The demo's conversations:
 The caption shows the question with Yes and No buttons. A question closes when you leave the page some other way, so
 a late "yes" can't send a transfer you walked away from.
 
+## Talking over her (barge-in)
+
+You can answer before she finishes ("Transfer 50 dollars to Mom. Send-" "Yes."), or give a new command: a command or
+answer that acts stops her. The page tells the voice commands what it's saying (`voice.speaking(text, finished)`),
+and the microphone stays on.
+
+The microphone hears her too, unless you wear headphones - echo cancellation takes out most of her voice, but not
+always all of it. So while she speaks:
+
+- speech must be 10 dB louder to count, so a quiet echo of her doesn't start an utterance or keep one going;
+- an utterance that overlaps her speech waits for its transcript, and her words are taken out of it - words in common
+  with what she's saying, in runs of two or more, allowing for mishearing ("signed" heard as "sign");
+- only an exact command or answer in the rest acts: "Transfer 50 dollars to Mom. Yes. Shall I send it?" is "yes", and
+  her own "send it" is nothing.
+
+`node test/echo.mjs` measures it: her voice (PicoVox), with a room's reflections, mixed at several levels under the
+test voices' answers that start 60% of the way through her question, as she ends, or after her (8 voices, 14 answers
+to 4 questions), through the page's listening pipeline and its rule for acting:
+
+| Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 87 responses alone |
+| --- | --- | --- | --- | --- |
+| none (headphones) | 97%, 56% | 96% | 97% | - |
+| -30 dB | 96%, 56% | 96% | 96% | none acted |
+| -20 dB | 88%, 27% | 97% | 97% | none acted |
+| -10 dB | 73%, 0% | 94% | 97% | none acted |
+| 0 dB (no echo cancellation) | 49%, 0% | 90% | 96% | none acted |
+
+Her echo never acted. The 10 dB raise matters: without it, answers at 60% were 81% correct at -30 dB, and 7% cut
+her off. The louder her echo, the less an answer over her is understood (two voices at once), and above
+-20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off with the demo's
+"Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while the page speaks.
+
 ## The demo's voice button
 
 The demo shows one way to present it: a voice button in the header - a microphone orb that turns blue while
 listening, with a ring that follows your voice and bars while it speaks - and captions under it with what it heard
-and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, the threshold, and
-each utterance's choices.
+and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, the threshold,
+barge-in ("Let me talk over her"), and each utterance's choices.
 
 
 ## Spoken responses and styles
@@ -278,9 +310,12 @@ Safari and Firefox are not tested.
 - **Test voices:** they are synthetic. Real microphones, rooms, and accents need testing.
 - **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. The command scoring
   rejects off-topic speech, but confirm consequential actions with a question.
-- **Spoken replies block the microphone.** The page ignores the microphone while it speaks, so a command or an answer
-  spoken over a reply or a question is lost. Interrupting (barge-in) needs echo cancellation to work on the device - a
-  next step.
+- **Barge-in depends on the device's echo cancellation**, which the tests can't measure - they simulate her echo.
+  Headless Chrome's echo cancellation garbles speech that overlaps hers ("transfer money" was "good morning"), so the
+  browser test of barge-in turns it off (`?echoCancellation=off`, as with headphones). Try both on a real device.
+- **Her own words, said over her, don't count**: "sign in" while she says "Please sign in first" is taken as her
+  echo - say it after she stops. Two voices at once also garble words: "two hundred" over her "...like to transfer"
+  was "to 100".
 
 
 ## Development
@@ -290,11 +325,13 @@ Safari and Firefox are not tested.
   phrases and what the model heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in
   `test/cache/`.
 - **`node test/probe.mjs "<phrase>"...`** - speaks phrases with every voice and shows what the model heard and chose.
-- **`make test`** - the unit tests: the responses, and the demo's responses check.
+- **`make test`** - the unit tests: the responses, the demo's responses check, and barge-in's echo removal.
+- **`node test/echo.mjs`** - measures barge-in: answers over her voice, at several echo levels (see above).
 - **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices.
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
-- **`make browser-test`** - runs a scripted session in headless Chrome, with a WAV file as the microphone (macOS).
+- **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
+  main one, and one that talks over her replies.
 - **`make reference-check`** - checks the JavaScript model against PyTorch on the LibriSpeech sample: identical
   tokens in float32, a streaming encoder identical to the whole-utterance encoder, and int8's word error rate. It
   also checks the JavaScript tokenizer against Hugging Face's. It needs a Python with torch, transformers, numpy,
@@ -310,7 +347,8 @@ Safari and Firefox are not tested.
 - `responses.json` - the demo site's responses and styles
 - `lib/voice.js` - the page API (`VoiceCommands`)
 - `lib/responses.js` - spoken responses, with styles (`Responses`)
-- `lib/worker.js` - the worker: audio, voice detection, encoder, choices
+- `lib/worker.js` - the worker: the model, and the microphone's audio
+- `lib/listener.js` - listening: voice detection, encoder, choices, transcript, and her echo
 - `lib/capture.js` - the microphone audio worklet
 - `lib/moonshine.js` - the speech model
 - `lib/chooser.js` - command scoring and the text fallback
