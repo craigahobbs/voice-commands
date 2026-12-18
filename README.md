@@ -32,7 +32,8 @@ once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit 
 
 `make run` compiles `commands.json` to `lib/commands.js`, and installs PicoHear and PicoVox (`npm install`). You need
 Node.js 22 or later and Python 3 (for `http.server`). Until PicoHear is published, it comes from a checkout beside this
-one (`../picohear`); npm copies it into `node_modules` (`--install-links`), so the directory has no links.
+one (`../picohear`); npm copies it into `node_modules` (`--install-links`), so the directory has no links, and make
+copies it again when it changes.
 
 To publish the site, run `make commands node_modules`, then upload the directory to any static host. The generated
 files are not in git. The page loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from
@@ -143,8 +144,8 @@ const answer = await voice.ask('yesNo', {'after': said});  // {id: 'yes', ...}, 
 While the question is open, its answers are active along with the other commands - an answer resolves the promise
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question; and the question closes 8 seconds after it's said, without an answer. `voice.answer('yes')` answers from a button.
-Few answers active means accurate answers - in the dev cases, "yes" is 86% correct, "no" 96%, amounts 83% (with
-the right value), and payees 91%.
+Few answers active means accurate answers - in the dev cases, "yes" is 89% correct, "no" 96%, amounts 97% (with
+the right value), and payees 95%.
 
 The demo's conversations:
 
@@ -159,7 +160,7 @@ The demo's conversations:
 - **Help when it's going badly.** Frustration ("you're useless") gets "Sorry about that. Would you like some help?".
   After three near misses in two minutes she asks "Having trouble? Would you like some help?" - until you decline, for
   the visit. A near miss is an utterance that didn't act but seems meant as a command: it began like a command's phrase
-  ("Show me my mortgage" - at least two words, and half of them, go as the site's phrases go). On the dev cases, 71 of
+  ("Show me my mortgage" - at least two words, and half of them, go as the site's phrases go). On the dev cases, 80 of
   463 "none" utterances count - "how much money do you have", "is the bank open on Sunday", "I'll sign in later".
 
 The caption shows the question with Yes and No buttons. A question closes when you leave the page some other way, so
@@ -258,26 +259,27 @@ them heard in PicoHear's training - and 28 (including the older robotic ones) fo
 PicoHear trained on (other sentences).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, the social commands, and answers; 8 voices): 85% correct, 5 of 2,416 a wrong command ("log out"
-heard as "log on"), and 3 of 512 "none" cases acted (2 of 48 with a question open). By voice, from 76% (Karen) to 96% (Reed, US). The misses are
-mishearings: short commands ("help" heard as "how" or "oh"), and lost endings ("withdrawals" heard as "withdrawal",
-"what I spent" as "what I spend") - the social commands are 64-85% correct. Moonshine streaming tiny (44M parameters,
-49 MB), which this replaced, was 95% correct, scoring the audio against the phrases.
+settings commands, the social commands, and answers; 8 voices): 89.8% correct, 4 of 2,416 a wrong command, and 3 of
+512 "none" cases acted (2 of 48 with a question open: "hmm" heard as "2" while she asks how much). By voice, from 83%
+(Karen, Aman) to 97% (Reed, US). The misses are mishearings, mostly of short commands - "help" (77% correct) heard as
+"how" or "oh", "thank you" (thanks, 71%) as "send you", and lost endings ("withdrawals" heard as "withdrawal"); the
+social commands are 71-88% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
+correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
 match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 63% acted on correctly, 2% a wrong
-command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 63%, the
-others 62%. Coverage is the lever: Moonshine's measurements found the match model contains 70% of the held-out
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 65% acted on correctly, 2% a wrong
+command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 65%, the
+others 64%. Coverage is the lever: Moonshine's measurements found the match model contains 70% of the held-out
 phrasings, and the phrasings it lacks almost never work.
 
 **Numbers.** "Transfer 75 dollars to Mom" is heard as "transfer 75 dollars to mom" - the recognizer writes numbers in
-digits. A test match model of bets and volume (`test/models/slots.json`) is 88% correct with 8 voices (Moonshine:
+digits. A test match model of bets and volume (`test/models/slots.json`) is 93% correct with 8 voices (Moonshine:
 79%); its short commands ("bet 50") are the hardest.
 
-**Speed.** From the end of speech to the action: 70-170 ms in the browser session (hearing and matching - the
+**Speed.** From the end of speech to the action: 70-150 ms in the browser session (hearing and matching - the
 voice detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to
-listen 0.2 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
+listen 0.2-0.3 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
 
 **Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
 AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. Of the session's 14
@@ -311,7 +313,7 @@ answer. The barge-in session's 6 are correct. Safari and Firefox are not tested.
 - **`make test`** - the unit tests: the responses, the demo's responses check, barge-in's echo removal, and listening.
 - **`node test/echo.mjs`** - measures barge-in: answers over her voice, at several echo levels (see above).
 - **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices. It
-  fails at 85% (the target is 90%).
+  fails just under the target: 89.8% correct (90%).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the

@@ -49,8 +49,10 @@ build/https/$(HOST).pem:
 		-keyout build/https/$(HOST).key -out $@ 2>/dev/null
 
 
-# PicoHear - the hearing (copied, not linked - a static host may not follow links), and PicoVox - the demo's speech
-node_modules: package.json
+# PicoHear - the hearing, from ../picohear until it's published: copied, not linked (a static host may not follow
+# links), and copied again when it changes (npm keeps a copy of the same version) - and PicoVox, the demo's speech
+node_modules: package.json $(wildcard ../picohear/package.json ../picohear/lib/*.js ../picohear/model/*)
+	rm -rf node_modules/picohear
 	npm install --no-audit --no-fund --install-links
 	touch $@
 
