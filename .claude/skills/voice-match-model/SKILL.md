@@ -63,6 +63,7 @@ So:
 | `...` | a gap of up to 3 words - text fallback only | `... help ...` |
 | `{name:a-b}` | a number slot, a to b (default 0-1000); `${name:a-b}` for "$50" | `bet {amount:1-500}` |
 | `{list}` | a list slot - one of the list's values, a word of its own | `transfer to {payee}` |
+| `{list=V}` | a fixed value - no words, but the choice has the value | `save <amount> {payee=Savings}` |
 
 Choices nest: `(show [me] | let me see)`. Choices and optional groups are whole words - write `(I've | I have)`, not
 `I('ve | have)`. Apostrophes are kept ("what's"); case and punctuation don't matter.
@@ -75,9 +76,15 @@ continuation after a slot gets its own copy of the slot's number graph (the comp
 **Questions.** If the site asks questions, write each question's answers under `questions` (`{"id": "yesNo",
 "description": ..., "answers": [...]}`). Answers are active only while the page asks, along with the other commands,
 and they don't get the prefixes and suffixes - write "yes please" and "no thanks" into the answers. An answer's
-phrases must not be another command's: "send money" is a transfer, "don't do it" cancels one. Test answers with dev
-cases (their context is the question), commands said while a question is open, and "none" cases with a question open
-- `{"phrase": "let me think", "context": "yesNo"}`.
+phrases must not be another command's: "send money" is a transfer, "don't do it" cancels one. An answer can have
+slots - "How much?" is answered by `"[make it | how about] <amount>"`, "To whom?" by `"[to] {payee}"` - so a page can
+ask for a value a command left out. Test answers with dev cases (their context is the question), commands said while a
+question is open (`{"phrase": "never mind", "question": "howMuch"}` - on the command's page, with the question open),
+and "none" cases with a question open (`{"phrase": "let me think", "context": "transfer", "question": "howMuch"}`).
+
+**Fixed values.** When a phrase implies a value without saying it, give it with `{list=Value}`: "save 50 dollars"
+is a transfer to savings (`"(save | deposit) <amount> {payee=Savings}"`), and "pay the rent" is to the landlord.
+Otherwise the page can't tell "save 50 dollars" from "transfer 50 dollars" (which should ask "To whom?").
 
 **Lists.** The choice model's `lists` name the values a slot can take, each with a pattern for how people say it:
 `"payee": {"Mom": "[my] (mom | mum | mother)", "Landlord": "[the | my] landlord"}` - the choice's value is the name

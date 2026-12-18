@@ -15,6 +15,7 @@
 //               1000) - "bet {amount:1-500}", "${amount}" (digits only); the choice has the value ({amount: 50})
 //   {list}      a list slot - one of the list's values, a word of its own - "transfer to {payee}"; the choice has
 //               the value ({payee: "Mom"})
+//   {list=V}    a fixed value - no words, but the choice has the list's value V: "save <amount> {payee=Savings}"
 //
 // The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
 // [pattern], commands: [{id, description, examples: [pattern], phrases: [pattern], commands: [...]}], questions: [{id,
@@ -29,6 +30,10 @@ const GAP_WORDS = 3;
 
 // A number slot in a word - {name} or {name:min-max}
 const SLOT = /\{(\w+)(?::(\d+)-(\d+))?\}/g;
+
+// A fixed list value - {list=value}
+const FIXED = /^\{(\w+)=([^}\s]+)\}$/;
+const spokenWords = (phrase) => phrase.split(' ').filter((word) => !FIXED.test(word)).join(' ');
 const MAX_SLOT = 1000000;
 const MAX_WORDS = 1000;
 const LIST_TOKEN = -1000000;
@@ -137,6 +142,17 @@ function sequenceRegex(sequence, gaps, slots) {
         if ('word' in item) {
             if (!item.word.includes('{')) {
                 return literal(item.word).map((word) => `${word} `).join('');
+            }
+            const fixed = FIXED.exec(item.word);
+            if (fixed !== null) {
+                // A fixed list value - an empty named group
+                const list = slots.lists.findIndex(({name}) => name === fixed[1]);
+                const value = list < 0 ? -1 : slots.lists[list].values.indexOf(fixed[2]);
+                if (value < 0) {
+                    throw new Error(`Unknown list value "${item.word}"`);
+                }
+                slots.groups = (slots.groups ?? 0) + 1;
+                return `(?<l${list}v${value}_${slots.groups}>)`;
             }
             const list = listIndex(slots, item.word);
             if (list >= 0) {
@@ -381,6 +397,39 @@ function spliceSlots(graph, slots, lists, words, tokenizer) {
 }
 
 
+// Merge sibling nodes with the same token, so each node's children have different tokens - splicing can give a node two
+// children with one token ("pay my rent" and "pay {payee}", whose values include "my mom"), and the chooser follows one
+// child per token. A merged node is the set of nodes it replaces; it ends a phrase if any of them does.
+function determinize({tokens, ends, children}, commands) {
+    const out = {'tokens': [], 'ends': [], 'children': []};
+    const ids = new Map();
+    const build = (nodes) => {
+        const key = nodes.join(',');
+        if (!ids.has(key)) {
+            const id = out.tokens.length;
+            ids.set(key, id);
+            const nodeEnds = [...new Set(nodes.map((node) => ends[node]).filter((end) => end >= 0))];
+            if (nodeEnds.length > 1) {
+                throw new Error(`A phrase is in commands "${nodeEnds.map((end) => commands[end].id).join('" and "')}"`);
+            }
+            out.tokens.push(tokens[nodes[0]]);
+            out.ends.push(nodeEnds[0] ?? -1);
+            out.children.push([]);
+            const byToken = new Map();
+            for (const node of nodes) {
+                for (const child of children[node]) {
+                    byToken.set(tokens[child], [...new Set([...(byToken.get(tokens[child]) ?? []), child])]);
+                }
+            }
+            out.children[id] = [...byToken.values()].map((group) => build(group.sort((one, two) => one - two)));
+        }
+        return ids.get(key);
+    };
+    build([0]);
+    return orderGraph(out.tokens, out.ends, out.children);
+}
+
+
 // Compile a command tree
 export function compileCommands(tree, tokenizer, startToken) {
     const words = tree.words ?? {};
@@ -428,7 +477,10 @@ export function compileCommands(tree, tokenizer, startToken) {
         return list >= 0 ? LIST_TOKEN - list : placeholder(slotIndex(slots, text), wordStart);
     };
     for (const [commandIndex, command] of commands.entries()) {
-        for (const phrase of withoutGaps(command.patterns)) {
+        for (const phrase of withoutGaps(command.patterns).map(spokenWords)) {
+            if (phrase === '') {
+                throw new Error(`Command "${command.id}" has a phrase with no words`);
+            }
             for (const prefix of command.answer ? [''] : prefixes) {
                 for (const suffix of command.answer ? [''] : suffixes) {
                     const text = `${prefix} ${phrase} ${suffix}`.trim();
@@ -449,7 +501,7 @@ export function compileCommands(tree, tokenizer, startToken) {
             }
         }
     }
-    const graph = spliceSlots(buildGraph(sequences, startToken), slots.list, lists, words, tokenizer);
+    const graph = determinize(spliceSlots(buildGraph(sequences, startToken), slots.list, lists, words, tokenizer), commands);
 
     // The other-case forms of each graph token ("▁History" for "▁history")
     const byLower = new Map();
@@ -489,7 +541,7 @@ export function compileCommands(tree, tokenizer, startToken) {
                 ...(/\(\?<[sl]/.test(exact) ? {'slots': true} : {}),
                 'examples': (examples.length > 0 ? examples.map((example) => expandPhrase(example, words)[0])
                     : patterns.map((pattern) => withoutGaps([pattern])[0]).filter((phrase) => phrase !== undefined))
-                    .map((example) => example.replace(SLOT, (slot, name) => `<${name}>`)),
+                    .map((example) => spokenWords(example).replace(SLOT, (slot, name) => `<${name}>`)),
                 exact,
                 ...(loose === exact ? {} : {loose})
             };

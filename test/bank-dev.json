@@ -101,7 +101,7 @@
             "I want to transfer money to my savings",
             {"phrase": "transfer 50 dollars", "values": {"amount": 50}},
             {"phrase": "move 200 dollars to savings", "values": {"amount": 200, "payee": "Savings"}},
-            {"phrase": "put 100 dollars in savings", "values": {"amount": 100}},
+            {"phrase": "put 100 dollars in savings", "values": {"amount": 100, "payee": "Savings"}},
             {"phrase": "transfer $25 to savings", "values": {"amount": 25, "payee": "Savings"}},
             {"phrase": "can you transfer 500 dollars to my savings account", "values": {"amount": 500, "payee": "Savings"}},
             {"phrase": "send 75 dollars to savings", "values": {"amount": 75, "payee": "Savings"}},
@@ -115,7 +115,11 @@
             {"phrase": "give Alex 20 dollars", "values": {"amount": 20, "payee": "Alex"}},
             {"phrase": "pay my mom", "values": {"payee": "Mom"}},
             {"phrase": "send money to my mum", "values": {"payee": "Mom"}},
-            "move some money into savings"
+            "move some money into savings",
+            {"phrase": "save 50 dollars", "values": {"amount": 50, "payee": "Savings"}},
+            {"phrase": "pay the rent", "values": {"payee": "Landlord"}},
+            {"phrase": "deposit 100 dollars into my savings account", "values": {"amount": 100, "payee": "Savings"}},
+            {"phrase": "move 300 dollars from checking to savings", "values": {"amount": 300, "payee": "Savings"}}
         ],
         "cancelTransfer": [
             "cancel the transfer",
@@ -130,7 +134,9 @@
             "cancel this transfer please",
             "never mind, cancel it",
             "no, cancel",
-            "I don't want to transfer anything"
+            "I don't want to transfer anything",
+            {"phrase": "never mind", "question": "howMuch"},
+            {"phrase": "cancel", "question": "toWhom"}
         ],
         "settings": [
             "settings",
@@ -310,6 +316,26 @@
             "what the heck",
             "you're so annoying"
         ],
+        "amountAnswer": [
+            {"phrase": "50 dollars", "values": {"amount": 50}},
+            {"phrase": "$200", "values": {"amount": 200}},
+            {"phrase": "make it 75 dollars", "values": {"amount": 75}},
+            {"phrase": "a hundred dollars", "values": {"amount": 100}},
+            {"phrase": "twenty five", "values": {"amount": 25}},
+            {"phrase": "1,500 dollars", "values": {"amount": 1500}},
+            {"phrase": "how about 40 bucks", "values": {"amount": 40}},
+            {"phrase": "three hundred dollars please", "values": {"amount": 300}}
+        ],
+        "payeeAnswer": [
+            {"phrase": "Mom", "values": {"payee": "Mom"}},
+            {"phrase": "to my dad", "values": {"payee": "Dad"}},
+            {"phrase": "my savings account", "values": {"payee": "Savings"}},
+            {"phrase": "the landlord", "values": {"payee": "Landlord"}},
+            {"phrase": "Alex", "values": {"payee": "Alex"}},
+            {"phrase": "send it to my mum", "values": {"payee": "Mom"}},
+            {"phrase": "it's for my father", "values": {"payee": "Dad"}},
+            {"phrase": "savings", "values": {"payee": "Savings"}}
+        ],
         "yes": [
             "yes",
             "yeah",
@@ -393,6 +419,12 @@
         {"phrase": "I don't know", "context": "yesNo"},
         {"phrase": "what did you say", "context": "yesNo"},
         {"phrase": "hold on", "context": "yesNo"},
-        {"phrase": "um", "context": "yesNo"}
+        {"phrase": "um", "context": "yesNo"},
+        {"phrase": "I'm not sure", "context": "transfer", "question": "howMuch"},
+        {"phrase": "let me check", "context": "transfer", "question": "howMuch"},
+        {"phrase": "hmm", "context": "transfer", "question": "howMuch"},
+        {"phrase": "I don't know", "context": "transfer", "question": "toWhom"},
+        {"phrase": "hold on", "context": "transfer", "question": "toWhom"},
+        {"phrase": "um", "context": "transfer", "question": "toWhom"}
     ]
 }

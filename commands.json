@@ -6,7 +6,6 @@
         "dep": "(deposits | money coming in | money that came in | income | credits | paychecks)",
         "wd": "(withdrawals | spending | purchases | expenses | charges | debits | money going out)",
         "amount": "({amount:1-10000} [dollars | bucks] | ${amount:1-10000})",
-        "savings": "[to [my] savings [account] | (into | in) [my] savings | from checking [to [my] savings]]",
         "voice": "(voice | voice commands | voice control | the voice commands | the microphone | the mic | microphone | mic | listening)"
     },
     "prefixes": ["please", "(can | could) you [please]", "I (want | need | would like) to", "I'd like to", "let me", "can I", "okay"],
@@ -91,9 +90,14 @@
             ]}
         ]},
         {"id": "transfer", "description": "open the transfer form, from checking to savings or a payee, optionally with an amount in dollars", "examples": ["transfer money", "transfer {amount:1-10000} dollars", "transfer {amount:1-10000} dollars to {payee}"], "phrases": [
-            "(transfer | move | send | put | save | deposit) <amount> <savings>",
-            "transfer [money | funds | some money] <savings>",
-            "(move | send | put) [some] money <savings>",
+            "(transfer | move | send | put) <amount> [from checking]",
+            "(transfer | move | put | save | deposit) <amount> (into | in) [my] savings [account] {payee=Savings}",
+            "(transfer | move) <amount> from checking to [my] savings [account] {payee=Savings}",
+            "(save | deposit) <amount> {payee=Savings}",
+            "transfer [money | funds | some money]",
+            "(transfer | move | put) [money | funds | some money] (into | in) [my] savings [account] {payee=Savings}",
+            "(move | send | put) [some] money",
+            "pay [the | my] rent {payee=Landlord}",
             "move [some] funds",
             "(make | start | do) a [new] transfer",
             "new transfer",
@@ -272,6 +276,19 @@
         ]}
     ],
     "questions": [
+        {"id": "howMuch", "description": "how much to transfer", "answers": [
+            {"id": "amountAnswer", "description": "an amount of money", "examples": ["{amount:1-10000} dollars"], "phrases": [
+                "[make it | how about | let's do | let's say | about | maybe] <amount> [please]"
+            ]}
+        ]},
+        {"id": "toWhom", "description": "who to transfer the money to", "answers": [
+            {"id": "payeeAnswer", "description": "who gets the money - a payee, or savings", "examples": ["to {payee}"], "phrases": [
+                "[to | for] {payee} [please]",
+                "(send | transfer | give | move) it to {payee}",
+                "(it's | it is) for {payee}",
+                "(make it | how about) {payee}"
+            ]}
+        ]},
         {"id": "yesNo", "description": "a yes-or-no question the voice assistant asks: an offer of help, or to confirm a transfer", "answers": [
             {"id": "yes", "description": "yes - accept the offer, or confirm", "examples": ["yes"], "phrases": [
                 "(yes | yeah | yep | yup | sure | okay | definitely | absolutely | of course | certainly | correct | right) [please]",

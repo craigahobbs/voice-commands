@@ -10,7 +10,7 @@ import {speak} from 'picovox';
 const params = new URLSearchParams(location.search);
 const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'minChoice': Number(params.get('minChoice') ?? 0.6)});
 const state = {
-    'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': 100, 'payee': 'Savings',
+    'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': null, 'payee': null,
     'intro': localStorage.getItem('voiceIntro') !== 'off', 'short': localStorage.getItem('voiceReplies') === 'short', 'weather': null
 };
 
@@ -61,10 +61,11 @@ const pages = {
     },
     'transfer': () => `
         <h1>Transfer money</h1>
-        <div class="card">From <strong>Checking</strong> to <strong>${state.payee}</strong>: <strong>${money(state.amount)}</strong></div>
+        <div class="card">From <strong>Checking</strong> to <strong>${state.payee ?? '<span class="blank">who?</span>'}</strong>:
+            <strong>${state.amount === null ? '<span class="blank">how much?</span>' : money(state.amount)}</strong></div>
         <p>This demo doesn't move money. Say an amount and who to - <em>"transfer 50 dollars to Mom"</em> - and <em>"yes"</em>
             to send it, or <em>"cancel"</em> to leave.</p>
-        <p class="buttons"><button id="send-transfer" type="button">Send (demo)</button>
+        <p class="buttons"><button id="send-transfer" type="button"${state.amount === null || state.payee === null ? ' disabled' : ''}>Send (demo)</button>
             <button id="cancel-transfer" type="button" class="secondary">Cancel</button></p>`,
     'settings': () => `
         <h1>Settings</h1>
@@ -138,8 +139,12 @@ function render() {
         actions.cancelTransfer();
     });
     document.getElementById('send-transfer')?.addEventListener('click', () => {
-        if (!voice.answer('yes')) {
-            say(sendTransfer());
+        if (voice.question?.id !== 'yesNo' || !voice.answer('yes')) {
+            voice.closeQuestion(null);
+            const said = sendTransfer();
+            if (said !== null) {
+                say(said);
+            }
         }
     });
     document.getElementById('intro-setting')?.addEventListener('change', (event) => setIntro(event.target.checked));
@@ -179,17 +184,36 @@ const actions = {
         return reply('allTransactions');
     },
     'transfer': async ({amount, payee}) => {
-        // An amount without a payee is to savings, the default ("put 100 dollars in savings", "transfer 50 dollars")
-        state.amount = amount ?? state.amount;
-        state.payee = payee ?? (amount === undefined ? state.payee : 'Savings');
+        // A new transfer with what was said - or, on the transfer page, a change to the one there ("make it 60 dollars")
+        const changing = route().page === 'transfer';
+        state.amount = amount ?? (changing ? state.amount : null);
+        state.payee = payee ?? (changing ? state.payee : null);
         const said = go('transfer');
-        if (!state.signedIn || (amount === undefined && payee === undefined)) {
+        if (!state.signedIn) {
             return said;
         }
 
+        // Ask for what's missing - "How much would you like to transfer?", "Who should I send it to?"
+        if (state.amount === null) {
+            const answer = await ask(reply('howMuch'), 'howMuch');
+            if (answer === null) {
+                return null;
+            }
+            state.amount = answer.values.amount;
+            render();
+        }
+        if (state.payee === null) {
+            const answer = await ask(reply('toWhom'), 'toWhom');
+            if (answer === null) {
+                return null;
+            }
+            state.payee = answer.values.payee;
+            render();
+        }
+
         // Confirm it - "Transfer 50 dollars to Mom. Send it?"
-        const values = {'amount': state.amount, 'payee': state.payee};
-        const answer = await ask(`${reply(state.payee === 'Savings' ? 'transferToSavings' : 'transferTo', values)} ${reply('sendIt')}`);
+        const values = {'amount': state.amount, 'payee': payeeName(state.payee)};
+        const answer = await askYesNo(`${reply(state.payee === 'Savings' ? 'transferToSavings' : 'transferTo', values)} ${reply('sendIt')}`);
         if (answer === 'yes') {
             return sendTransfer();
         }
@@ -202,7 +226,7 @@ const actions = {
     },
     'settings': () => go('settings'),
     'help': async () => {
-        const answer = await ask(reply('helpExample', {'example': helpExample()}));
+        const answer = await askYesNo(reply('helpExample', {'example': helpExample()}));
         if (answer === 'yes') {
             return helpReference();
         }
@@ -260,17 +284,27 @@ const actions = {
 };
 
 
-// Ask a yes-or-no question - say it, then listen for the answer: 'yes', 'no', or null (no answer in time, or another
+// Ask a question - say it, then listen for the answer: its choice ({id, values}), or null (no answer in time, or another
 // command instead)
-async function ask(text) {
+async function ask(text, question) {
     await say(text);
-    const answer = await voice.ask('yesNo');
-    return answer?.id ?? null;
+    return voice.ask(question);
 }
+
+// Ask a yes-or-no question - 'yes', 'no', or null
+async function askYesNo(text) {
+    return (await ask(text, 'yesNo'))?.id ?? null;
+}
+
+// A payee's name, said
+const payeeName = (payee) => ({'Savings': 'savings', 'Landlord': 'your landlord'})[payee] ?? payee;
 
 // Send the transfer (a demo - no money moves)
 function sendTransfer() {
-    const said = reply('transferSent', {'amount': state.amount, 'payee': state.payee});
+    if (state.amount === null || state.payee === null) {
+        return null;
+    }
+    const said = reply('transferSent', {'amount': state.amount, 'payee': payeeName(state.payee)});
     state.notice = `Sent ${money(state.amount)} to ${state.payee} - a demo, so no money moved.`;
     go('balance');
     return said;
@@ -298,7 +332,7 @@ function helpExample() {
 // Offer help - after frustration, or near misses: the help page, or (declining the near-miss offer) no more offers this
 // visit
 async function offerHelp(question, {afterNearMisses = false} = {}) {
-    const answer = await ask(question);
+    const answer = await askYesNo(question);
     if (answer === 'yes') {
         return helpReference();
     } else if (answer === 'no' && afterNearMisses) {

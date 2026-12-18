@@ -53,8 +53,8 @@ const models = commandsPaths.map((path) => {
 // The cases, with their contexts
 const cases = JSON.parse(readFileSync(casesPath, 'utf8'));
 const items = [];
-// - a case is a phrase, or {phrase, values, context} - its context is its command's parent (a page, or a question), or
-//   the given context ("yesNo" - a question is open)
+// - a case is a phrase, or {phrase, values, context, question} - its context is its command's parent (a page, or a
+//   question), or the given context (a page, or "yesNo" - a question is open), and the question open on that page
 for (const [id, phrases] of Object.entries(cases.commands)) {
     for (const phrase of phrases) {
         items.push(typeof phrase === 'string' ? {phrase, 'expect': id} : {...phrase, 'expect': id});
@@ -70,7 +70,7 @@ const contextFor = (model, item) => item.context ?? (item.expect === null ? null
 // Score one utterance's audio (or transcript only) with a model: {audio: {id, probability, filler}, text: {id, exact} | null}
 // - like the page, a short utterance (under 1.5 s) whose transcript is a filler sound ("hmm") doesn't act
 function score(model, item, transcription, heard, seconds) {
-    model.chooser.setContext(contextFor(model, item));
+    model.chooser.setContext(contextFor(model, item), item.question ?? null);
     const filler = typeof heard === 'string' && isFiller(heard);
     const result = {'text': filler ? null : model.chooser.matchText(heard ?? item.phrase)};
     if (transcription !== null) {

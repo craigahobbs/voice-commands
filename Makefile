@@ -64,15 +64,15 @@ heldout: model commands
 .PHONY: browser-test
 browser-test: model commands test/session/session.wav
 	python3 -m http.server $(PORT) --bind 127.0.0.1 > /dev/null 2>&1 & SERVER=$$!; sleep 1; \
-	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 180 \
-		--expect=balance,signIn,transactions,deposits,-,transfer:amount=75:payee=Mom,cancelTransfer,transfer:amount=20:payee=Dad,yes,help,no,signOut; \
+	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 200 \
+		--expect=balance,signIn,transactions,deposits,-,transfer:amount=75:payee=Mom,cancelTransfer,transfer,amountAnswer:amount=20,payeeAnswer:payee=Dad,yes,help,no,signOut; \
 	STATUS=$$?; kill $$SERVER; exit $$STATUS
 
 test/session/session.wav: test/makeSession.py Makefile
 	mkdir -p test/session
 	GAP=7 python3 test/makeSession.py $@ Samantha 6 "Show me my account balance." "Sign in." "Show my transactions." \
 		"Show only deposits." "I wonder what's for dinner." "Transfer 75 dollars to Mom." "Never mind." \
-		"Send 20 dollars to Dad." "Yes." "Help." "No thanks." "Log me out."
+		"Transfer money." "Twenty dollars." "To my dad." "Yes." "Help." "No thanks." "Log me out."
 
 
 .PHONY: reference-check
