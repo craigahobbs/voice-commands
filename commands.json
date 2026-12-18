@@ -132,23 +132,28 @@
             "where are [my | the] settings",
             "(go | switch to | turn on | sign up for) paperless [statements]"
         ]},
-        {"id": "help", "description": "show what you can say", "examples": ["help", "what can I say"], "phrases": [
+        {"id": "help", "description": "get spoken help - an example of what to say, and an offer of the full list", "examples": ["help", "what can I say"], "phrases": [
             "help [me] [out]",
             "I need [some] help",
-            "[<show>] [the] help [page]",
+            "<show> [the] help",
             "get help",
             "what (can | should | do) I (say | do | ask) [here | now]",
             "what can you do",
-            "what are [the] [voice] commands",
-            "what commands (are there | can I use | do you know)",
-            "[<show>] [the] [voice] commands",
-            "list [the | all] [voice] commands",
             "tell me what (I can | to) say",
             "how does this work",
             "how do I use this",
             "I'm (lost | confused | stuck)",
             "I don't know what to (say | do)",
             "what are my options"
+        ]},
+        {"id": "helpReference", "description": "show the full list of voice commands (the help page)", "examples": ["show all voice commands"], "phrases": [
+            "[<show>] [the] help page",
+            "what are [all] [the] [voice] commands",
+            "what commands (are there | can I use | do you know)",
+            "[<show>] [all] [the] [voice] commands",
+            "list [the | all] [the] [voice] commands",
+            "[<show>] [the] (full | whole | complete) list of [the] [voice] commands",
+            "[<show>] [the] (voice | command) (reference | list)"
         ]},
         {"id": "signIn", "description": "sign in", "examples": ["sign in"], "phrases": [
             "(sign | log) [me] (in | on | into | in to) [my account]",
@@ -264,6 +269,31 @@
             "(why | how) are you so (stupid | dumb | bad)",
             "[no] (that's | that is) (wrong | not what I said | not what I asked [for])",
             "you (never | don't) (listen | understand | get it right)"
+        ]}
+    ],
+    "questions": [
+        {"id": "yesNo", "description": "a yes-or-no question the voice assistant asks: an offer of help, or to confirm a transfer", "answers": [
+            {"id": "yes", "description": "yes - accept the offer, or confirm", "examples": ["yes"], "phrases": [
+                "(yes | yeah | yep | yup | sure | okay | definitely | absolutely | of course | certainly | correct | right) [please]",
+                "yes (thanks | thank you)",
+                "yes (I do | I would | sure | definitely)",
+                "(sure | okay) (thing | why not)",
+                "(please | go ahead) [and] [do it | send it]",
+                "(do | send) it",
+                "send the money",
+                "(that's | that is) (right | correct)",
+                "(I'd | I would) like that",
+                "sounds good"
+            ]},
+            {"id": "no", "description": "no - decline the offer, or don't confirm", "examples": ["no"], "phrases": [
+                "(no | nope | nah | negative) [thanks | thank you]",
+                "no (way | I don't | I'm good | not now)",
+                "(not | maybe) (now | later | right now | yet | today)",
+                "not really",
+                "(I'm | I am) (good | fine | okay | all set)",
+                "(don't | do not) (send it | bother)",
+                "I don't (want | need) (it | that | to | help)"
+            ]}
         ]}
     ]
 }

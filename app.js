@@ -62,9 +62,10 @@ const pages = {
     'transfer': () => `
         <h1>Transfer money</h1>
         <div class="card">From <strong>Checking</strong> to <strong>${state.payee}</strong>: <strong>${money(state.amount)}</strong></div>
-        <p>This demo doesn't move money. Say an amount and who to - <em>"transfer 50 dollars to Mom"</em> - or <em>"cancel"</em>
-            to leave.</p>
-        <p><button id="cancel-transfer" type="button" class="secondary">Cancel</button></p>`,
+        <p>This demo doesn't move money. Say an amount and who to - <em>"transfer 50 dollars to Mom"</em> - and <em>"yes"</em>
+            to send it, or <em>"cancel"</em> to leave.</p>
+        <p class="buttons"><button id="send-transfer" type="button">Send (demo)</button>
+            <button id="cancel-transfer" type="button" class="secondary">Cancel</button></p>`,
     'settings': () => `
         <h1>Settings</h1>
         <p><label><input type="checkbox" checked> Paperless statements</label></p>
@@ -84,7 +85,7 @@ const pages = {
         <h1>Voice commands</h1>
         <p>Commands under a page work on that page. You can add "please", "can you", or "for me".</p>
         <dl class="examples">${commands.commands.map((command) => `
-            <dt>${command.id}${command.parent ? ` (on ${command.parent})` : ''}</dt>
+            <dt>${command.id}${command.parent === null ? '' : pages[command.parent] ? ` (on ${command.parent})` : ' (to answer a question)'}</dt>
             <dd>${command.examples.map((example) => `"${example}"`).join(', ')}</dd>`).join('')}
         </dl>`
 };
@@ -101,9 +102,11 @@ const pageNames = {
     'home': 'the home page', 'balance': 'your account balance', 'transactions': 'your transactions', 'transfer': 'the transfer page',
     'settings': 'settings', 'help': 'the voice commands', 'signin': 'sign in', 'weather': 'the weather'
 };
+let goingTo = null;
 function go(page) {
     const signInFirst = protectedPages.has(page) && !state.signedIn;
     const hash = signInFirst ? `#/signin?next=${page}` : `#/${page}`;
+    goingTo = hash;
     if (location.hash === hash) {
         render();
     } else {
@@ -130,7 +133,15 @@ function render() {
     state.notice = null;
     document.getElementById('account').textContent = state.signedIn ? 'Signed in (demo)' : 'Not signed in';
     document.getElementById('signin')?.addEventListener('click', () => signIn());
-    document.getElementById('cancel-transfer')?.addEventListener('click', () => actions.cancelTransfer());
+    document.getElementById('cancel-transfer')?.addEventListener('click', () => {
+        voice.closeQuestion(null);
+        actions.cancelTransfer();
+    });
+    document.getElementById('send-transfer')?.addEventListener('click', () => {
+        if (!voice.answer('yes')) {
+            say(sendTransfer());
+        }
+    });
     document.getElementById('intro-setting')?.addEventListener('change', (event) => setIntro(event.target.checked));
     document.getElementById('short-setting')?.addEventListener('change', (event) => setShort(event.target.checked));
     for (const button of document.querySelectorAll('[data-filter]')) {
@@ -167,7 +178,7 @@ const actions = {
         setFilter('all');
         return reply('allTransactions');
     },
-    'transfer': ({amount, payee}) => {
+    'transfer': async ({amount, payee}) => {
         // An amount without a payee is to savings, the default ("put 100 dollars in savings", "transfer 50 dollars")
         state.amount = amount ?? state.amount;
         state.payee = payee ?? (amount === undefined ? state.payee : 'Savings');
@@ -175,7 +186,14 @@ const actions = {
         if (!state.signedIn || (amount === undefined && payee === undefined)) {
             return said;
         }
-        return reply(state.payee === 'Savings' ? 'transferToSavings' : 'transferTo', {'amount': state.amount, 'payee': state.payee});
+
+        // Confirm it - "Transfer 50 dollars to Mom. Send it?"
+        const values = {'amount': state.amount, 'payee': state.payee};
+        const answer = await ask(`${reply(state.payee === 'Savings' ? 'transferToSavings' : 'transferTo', values)} ${reply('sendIt')}`);
+        if (answer === 'yes') {
+            return sendTransfer();
+        }
+        return answer === 'no' ? reply('transferNotSent') : null;
     },
     'cancelTransfer': () => {
         state.notice = 'Transfer canceled.';
@@ -183,10 +201,14 @@ const actions = {
         return reply('cancelTransfer');
     },
     'settings': () => go('settings'),
-    'help': () => {
-        go('help');
-        return reply('help');
+    'help': async () => {
+        const answer = await ask(reply('helpExample', {'example': helpExample()}));
+        if (answer === 'yes') {
+            return helpReference();
+        }
+        return answer === 'no' ? reply('okay') : null;
     },
+    'helpReference': () => helpReference(),
     'signIn': () => (route().page === 'signin' ? signIn() : go('signin')),
     'signOut': () => {
         state.signedIn = false;
@@ -234,8 +256,78 @@ const actions = {
     'thanks': () => reply('thanks'),
     'compliment': () => reply('compliment'),
     'goodbye': () => reply('goodbye', {'timeOfDay': timeOfDay()}),
-    'frustration': () => reply('frustration')
+    'frustration': () => offerHelp(reply('frustration'))
 };
+
+
+// Ask a yes-or-no question - say it, then listen for the answer: 'yes', 'no', or null (no answer in time, or another
+// command instead)
+async function ask(text) {
+    await say(text);
+    const answer = await voice.ask('yesNo');
+    return answer?.id ?? null;
+}
+
+// Send the transfer (a demo - no money moves)
+function sendTransfer() {
+    const said = reply('transferSent', {'amount': state.amount, 'payee': state.payee});
+    state.notice = `Sent ${money(state.amount)} to ${state.payee} - a demo, so no money moved.`;
+    go('balance');
+    return said;
+}
+
+// The help page
+function helpReference() {
+    go('help');
+    return reply('helpReference');
+}
+
+// Spoken help's example - this page's commands first, then the site's main ones, a different one each time
+const HELP_TOPICS = ['balance', 'transactions', 'transfer', 'weather', 'settings'];
+const EXAMPLE_VALUES = {'amount': '50', 'payee': 'Mom'};
+let helpCount = 0;
+function helpExample() {
+    const {page} = route();
+    const ids = [...commands.commands.filter((command) => command.parent === page).map((command) => command.id), ...HELP_TOPICS.filter((id) => id !== page)];
+    const id = ids[helpCount % ids.length];
+    helpCount += 1;
+    const command = commands.commands.find((item) => item.id === id);
+    return command.examples.at(-1).replace(/<(\w+)>/g, (match, name) => EXAMPLE_VALUES[name]);
+}
+
+// Offer help - after frustration, or near misses: the help page, or (declining the near-miss offer) no more offers this
+// visit
+async function offerHelp(question, {afterNearMisses = false} = {}) {
+    const answer = await ask(question);
+    if (answer === 'yes') {
+        return helpReference();
+    } else if (answer === 'no' && afterNearMisses) {
+        sessionStorage.setItem('helpOffers', 'off');
+        return reply('offerHelpDeclined');
+    }
+    return answer === 'no' ? reply('okay') : null;
+}
+
+// Near misses - utterances that seem meant as commands: close to one, but not close enough (the top choice at least 5%
+// likely), or begun like one ("Show me my mortgage" - at least two words, and half of them, begin a command's phrase).
+// After three within two minutes, with no command between, she offers help.
+const NEAR_MISS = 0.05;
+const isNearMiss = (transcript) => topProbability >= NEAR_MISS ||
+    (transcript.commandWords >= 2 && transcript.commandWords * 2 >= transcript.words);
+let nearMisses = [];
+function nearMiss() {
+    const now = Date.now();
+    nearMisses = [...nearMisses.filter((time) => now - time < 120000), now];
+    log.push({'event': 'nearMiss', 'count': nearMisses.length});
+    if (nearMisses.length >= 3 && sessionStorage.getItem('helpOffers') !== 'off') {
+        nearMisses = [];
+        offerHelp(reply('offerHelp'), {'afterNearMisses': true}).then((said) => {
+            if (said !== null) {
+                say(said);
+            }
+        });
+    }
+}
 
 
 // Morning, afternoon, or evening
@@ -381,6 +473,9 @@ function showCaption({heard, said, quiet = false}) {
     caption.hidden = false;
     caption.classList.remove('fading');
     clearTimeout(captionTimer);
+    if (voice.question !== null) {
+        return;
+    }
     captionTimer = setTimeout(() => {
         caption.classList.add('fading');
         captionTimer = setTimeout(() => {
@@ -494,6 +589,7 @@ voice.addEventListener('choices', ({detail}) => {
     speechEnded = performance.now();
     const top = detail.choices[0];
     const acted = top && top.probability >= voice.minChoice;
+    topProbability = top?.probability ?? 0;
     if (assistant.dataset.state === 'hearing') {
         showAssistant('listening');
     }
@@ -512,8 +608,10 @@ voice.addEventListener('choices', ({detail}) => {
     document.getElementById('history').prepend(item);
     log.push({'event': 'choices', 'top': top?.id, 'probability': top?.probability, 'none': detail.none, 'ms': detail.ms, 'rows': detail.rows, 'seconds': detail.seconds, acted});
 });
+let topProbability = 0;
 voice.addEventListener('choice', ({detail}) => {
     log.push({'event': 'choice', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    nearMisses = [];
     if (detail.source === 'text') {
         const item = document.getElementById('history').firstElementChild;
         if (item) {
@@ -532,6 +630,9 @@ voice.addEventListener('transcript', ({detail}) => {
         showCaption({'heard': `"${detail.text}"`});
     } else {
         showCaption({'heard': `"${detail.text}"`, 'said': 'Not a command - say "help" to see what you can say.', 'quiet': true});
+        if (!detail.filler && voice.question === null && isNearMiss(detail)) {
+            nearMiss();
+        }
     }
     const item = document.getElementById('history').firstElementChild;
     if (item) {
@@ -539,13 +640,31 @@ voice.addEventListener('transcript', ({detail}) => {
     }
     log.push({'event': 'transcript', 'text': detail.text, 'ms': detail.ms, 'afterChoices': performance.now() - speechEnded});
 });
+voice.addEventListener('question', ({detail}) => {
+    log.push({'event': 'question', ...detail});
+    document.getElementById('caption-answers').hidden = !detail.open;
+    showCaption({});
+});
+voice.addEventListener('answer', ({detail}) => {
+    log.push({'event': 'answer', 'id': detail.id, 'values': detail.values, 'source': detail.source});
+    nearMisses = [];
+});
+for (const button of document.querySelectorAll('[data-answer]')) {
+    button.addEventListener('click', () => voice.answer(button.dataset.answer));
+}
 voice.addEventListener('error', ({detail}) => {
     status.textContent = `Error: ${detail.message}`;
     showCaption({'heard': '', 'said': detail.message, 'quiet': true});
     log.push({'event': 'error', ...detail});
 });
 
-globalThis.addEventListener('hashchange', render);
+globalThis.addEventListener('hashchange', () => {
+    if (location.hash !== goingTo) {
+        voice.closeQuestion(null);
+    }
+    goingTo = null;
+    render();
+});
 render();
 if (params.has('autostart')) {
     turnOn();

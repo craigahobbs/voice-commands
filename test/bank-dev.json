@@ -13,7 +13,8 @@
             "show me the front page",
             "okay, go home please",
             "I want to go back to the home page",
-            "main menu"
+            "main menu",
+            {"phrase": "go home", "context": "yesNo"}
         ],
         "balance": [
             "balance",
@@ -29,7 +30,8 @@
             "how much do I have in the bank",
             "pull up my accounts",
             "what's my checking balance",
-            "how much money is in my account"
+            "how much money is in my account",
+            {"phrase": "show my balance", "context": "yesNo"}
         ],
         "transactions": [
             "transactions",
@@ -151,15 +153,21 @@
             "help me",
             "what can I do here",
             "I'm lost",
-            "what are the commands",
-            "show me the voice commands",
             "how does this work",
             "I need help",
             "what do I say",
-            "list the commands",
             "what can you do",
             "I don't know what to say",
-            "help please"
+            "help please",
+            {"phrase": "help", "context": "yesNo"}
+        ],
+        "helpReference": [
+            "what are the commands",
+            "show me the voice commands",
+            "list the commands",
+            "show all voice commands",
+            "open the help page",
+            "show me the full list of commands"
         ],
         "signIn": [
             "sign in",
@@ -271,7 +279,8 @@
             "thank you so much",
             "I appreciate it",
             "thanks for your help",
-            "that's very helpful"
+            "that's very helpful",
+            {"phrase": "thank you", "context": "yesNo"}
         ],
         "compliment": [
             "good job",
@@ -300,6 +309,30 @@
             "you never listen",
             "what the heck",
             "you're so annoying"
+        ],
+        "yes": [
+            "yes",
+            "yeah",
+            "yes please",
+            "sure",
+            "okay",
+            "go ahead",
+            "send it",
+            "yep",
+            "absolutely",
+            "that's right",
+            "of course"
+        ],
+        "no": [
+            "no",
+            "no thanks",
+            "nope",
+            "not now",
+            "no thank you",
+            "I'm good",
+            "maybe later",
+            "don't send it",
+            "not really"
         ]
     },
     "none": [
@@ -354,6 +387,12 @@
         "thanks for dinner, honey",
         "the movie was terrible",
         "I said hello to the neighbor",
-        "how's your mother doing"
+        "how's your mother doing",
+        {"phrase": "hmm", "context": "yesNo"},
+        {"phrase": "let me think", "context": "yesNo"},
+        {"phrase": "I don't know", "context": "yesNo"},
+        {"phrase": "what did you say", "context": "yesNo"},
+        {"phrase": "hold on", "context": "yesNo"},
+        {"phrase": "um", "context": "yesNo"}
     ]
 }

@@ -17,8 +17,9 @@
 //               the value ({payee: "Mom"})
 //
 // The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
-// [pattern], commands: [{id, description, examples: [pattern], phrases: [pattern], commands: [...]}]}. Prefixes and
-// suffixes are optional around every command phrase ("please", "for me").
+// [pattern], commands: [{id, description, examples: [pattern], phrases: [pattern], commands: [...]}], questions: [{id,
+// description, answers: [{id, description, examples, phrases}]}]}. Prefixes and suffixes are optional around every
+// command phrase ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
 import {readFileSync, writeFileSync} from 'node:fs';
 import {normalizeText} from '../lib/chooser.js';
 
@@ -384,7 +385,7 @@ function spliceSlots(graph, slots, lists, words, tokenizer) {
 export function compileCommands(tree, tokenizer, startToken) {
     const words = tree.words ?? {};
     const commands = [];
-    const addCommands = (nodes, parent) => {
+    const addCommands = (nodes, parent, answer = false) => {
         for (const node of nodes) {
             if (commands.some((command) => command.id === node.id)) {
                 throw new Error(`Duplicate command ID "${node.id}"`);
@@ -393,11 +394,22 @@ export function compileCommands(tree, tokenizer, startToken) {
             if (patterns.length === 0) {
                 throw new Error(`Command "${node.id}" has no examples or phrases`);
             }
-            commands.push({'id': node.id, parent, 'examples': node.examples ?? [], patterns});
-            addCommands(node.commands ?? [], node.id);
+            commands.push({'id': node.id, parent, 'examples': node.examples ?? [], patterns, answer});
+            addCommands(node.commands ?? [], node.id, answer);
         }
     };
     addCommands(tree.commands, null);
+
+    // Questions - each question's answers are commands under it, active while the page asks it (voice.ask)
+    for (const question of tree.questions ?? []) {
+        if (commands.some((command) => command.id === question.id)) {
+            throw new Error(`Duplicate command or question ID "${question.id}"`);
+        }
+        if ((question.answers ?? []).length === 0) {
+            throw new Error(`Question "${question.id}" has no answers`);
+        }
+        addCommands(question.answers, question.id, true);
+    }
 
     // The token graph - each command's phrases (without gaps), with the optional prefixes and suffixes, in sentence
     // case and title case
@@ -417,8 +429,8 @@ export function compileCommands(tree, tokenizer, startToken) {
     };
     for (const [commandIndex, command] of commands.entries()) {
         for (const phrase of withoutGaps(command.patterns)) {
-            for (const prefix of prefixes) {
-                for (const suffix of suffixes) {
+            for (const prefix of command.answer ? [''] : prefixes) {
+                for (const suffix of command.answer ? [''] : suffixes) {
                     const text = `${prefix} ${phrase} ${suffix}`.trim();
                     const key = text.toLowerCase();
                     if (owners.has(key)) {
@@ -464,12 +476,13 @@ export function compileCommands(tree, tokenizer, startToken) {
         .map(({regex}) => regex).join('|');
     const prefixRegex = (tree.prefixes ?? []).length > 0 ? `(?:${alternation(tree.prefixes, false)})?` : '';
     const suffixRegex = (tree.suffixes ?? []).length > 0 ? `(?:${alternation(tree.suffixes, false)})?` : '';
-    const textRegex = (patterns, gaps) => `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`;
+    const textRegex = (patterns, gaps, answer) =>
+        (answer ? `^(?:${alternation(patterns, gaps)})$` : `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`);
 
     return {
-        'commands': commands.map(({id, parent, examples, patterns}) => {
-            const exact = textRegex(patterns, false);
-            const loose = textRegex(patterns, true);
+        'commands': commands.map(({id, parent, examples, patterns, answer}) => {
+            const exact = textRegex(patterns, false, answer);
+            const loose = textRegex(patterns, true, answer);
             return {
                 id,
                 parent,

@@ -72,6 +72,13 @@ with a dollar sign: "500 dollars" is often "$500". So write amounts as `(${amoun
 dollars)` - a word group helps. Give every phrase with a slot the same continuation where you can: each different
 continuation after a slot gets its own copy of the slot's number graph (the compiled size shows it).
 
+**Questions.** If the site asks questions, write each question's answers under `questions` (`{"id": "yesNo",
+"description": ..., "answers": [...]}`). Answers are active only while the page asks, along with the other commands,
+and they don't get the prefixes and suffixes - write "yes please" and "no thanks" into the answers. An answer's
+phrases must not be another command's: "send money" is a transfer, "don't do it" cancels one. Test answers with dev
+cases (their context is the question), commands said while a question is open, and "none" cases with a question open
+- `{"phrase": "let me think", "context": "yesNo"}`.
+
 **Lists.** The choice model's `lists` name the values a slot can take, each with a pattern for how people say it:
 `"payee": {"Mom": "[my] (mom | mum | mother)", "Landlord": "[the | my] landlord"}` - the choice's value is the name
 ("Mom"). Think of regional words (British voices say "mum") and the forms with "my" and "the".

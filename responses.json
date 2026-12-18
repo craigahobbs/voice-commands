@@ -11,7 +11,14 @@
         "transferTo": "Transfer {amount} dollars to {payee}.",
         "transferToSavings": "Transfer {amount} dollars to savings.",
         "cancelTransfer": "Transfer canceled.",
-        "help": "Here is what you can say.",
+        "helpExample": ["Try saying \"{example}\". Want the full list of voice commands?", "You can say \"{example}\". Want to see all the voice commands?"],
+        "helpReference": ["Here's everything you can say.", "Here are all the voice commands."],
+        "offerHelp": "Having trouble? Would you like some help?",
+        "offerHelpDeclined": "Okay, I won't ask again.",
+        "okay": ["Okay.", "Alright."],
+        "sendIt": ["Send it?", "Shall I send it?"],
+        "transferSent": "Done. {amount} dollars sent to {payee}.",
+        "transferNotSent": "Okay, not sent.",
         "signOut": "Signed out. Goodbye!",
         "stopListening": "Turning off voice commands.",
         "weather": "In {city}, it's {degrees} degrees and {sky}. High {high}, low {low}.",
@@ -27,7 +34,7 @@
         "thanks": ["You're welcome!", "My pleasure.", "Happy to help."],
         "compliment": ["Thank you! That's kind of you.", "Thanks! I'm happy to help."],
         "goodbye": ["Goodbye! Have a nice {timeOfDay}.", "Bye for now!"],
-        "frustration": ["Sorry about that. Say help to see what you can say.", "I'm sorry. Say help to see what I can do."]
+        "frustration": ["Sorry about that. Would you like some help?", "I'm sorry. Want some help?"]
     },
     "styles": [
         {"id": "short", "description": "Short replies", "speech": {"rate": 1.1}, "responses": {
@@ -41,7 +48,14 @@
             "transferTo": "{amount} dollars to {payee}.",
             "transferToSavings": "{amount} dollars to savings.",
             "cancelTransfer": "Canceled.",
-            "help": "Here you go.",
+            "helpExample": "Try \"{example}\". Full list?",
+            "helpReference": "Here you go.",
+            "offerHelp": "Need help?",
+            "offerHelpDeclined": "Okay.",
+            "okay": "Okay.",
+            "sendIt": "Send?",
+            "transferSent": "Sent.",
+            "transferNotSent": "Not sent.",
             "signOut": "Signed out.",
             "stopListening": "Voice off.",
             "weather": "{city}: {degrees} and {sky}.",
@@ -55,7 +69,7 @@
             "thanks": "Sure.",
             "compliment": "Thanks!",
             "goodbye": "Bye.",
-            "frustration": "Sorry. Say help for commands."
+            "frustration": "Sorry. Want help?"
         }},
         {"id": "holidays", "description": "Winter holidays, December 15 to January 2", "from": "12-15", "to": "01-02", "responses": {
             "intro": [

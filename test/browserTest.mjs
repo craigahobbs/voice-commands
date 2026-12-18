@@ -68,8 +68,8 @@ try {
         for (const entry of log.slice(printed)) {
             console.log(`${((Date.now() - start) / 1000).toFixed(1).padStart(5)} s ${JSON.stringify(entry)}`);
             if (entry.event === 'choices') {
-                results.push(entry.acted ? entry.top : '-');
-            } else if (entry.event === 'choice') {
+                results.push('-');
+            } else if (entry.event === 'choice' || entry.event === 'answer') {
                 results[results.length - 1] = entry.id + Object.entries(entry.values ?? {}).map(([name, value]) => `:${name}=${value}`).join('');
             } else if (entry.event === 'transcript') {
                 transcripts++;

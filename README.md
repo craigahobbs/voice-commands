@@ -90,6 +90,19 @@ patterns.
 | `{name:a-b}` | a number from a to b; `${name:a-b}` for "$50" |
 | `{list}` | one of a list's values (`"lists": {"payee": {"Mom": "[my] (mom \| mum)"}}`) |
 
+**Questions.** A site's questions go in `questions`, each with its answers - commands that are active only while the
+page asks that question (see Conversations below):
+
+```json
+"questions": [{"id": "yesNo", "description": "a yes-or-no question", "answers": [
+    {"id": "yes", "description": "yes", "examples": ["yes"], "phrases": ["(yes | yeah | sure | okay) [please]", "go ahead"]},
+    {"id": "no", "description": "no", "examples": ["no"], "phrases": ["(no | nope) [thanks | thank you]", "not now"]}
+]}]
+```
+
+Answers don't get the site's prefixes and suffixes - they're replies, not requests ("yes please" is an answer's
+phrase).
+
 **Writing the match model.** The `voice-match-model` skill (`.claude/skills/voice-match-model/SKILL.md`) has an AI
 write the match model from the choice model: model the users and their words, write test cases first, write the
 patterns, then validate them with spoken audio and iterate. Compile with:
@@ -115,6 +128,38 @@ button.onclick = () => voice.start();  // from a click, for microphone permissio
 A `choice` comes from the audio (`source: "audio"`) or, with `textMatch` (the default), from the transcript
 (`source: "text"`). `VoiceCommands.microphones()` and the `deviceId` property choose the microphone; if it disconnects,
 listening stops with an `error` event.
+
+## Conversations
+
+A site can ask a question and listen for the answer. Say the question, then ask:
+
+```js
+await say('Transfer 50 dollars to Mom. Send it?');
+const answer = await voice.ask('yesNo');  // {id: 'yes', ...}, or null
+```
+
+While the question is open, its answers are active along with the other commands - an answer resolves the promise
+(as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
+the question; and the question closes after 8 seconds without an answer. `voice.answer('yes')` answers from a button.
+Few answers active means accurate answers: "yes" is 99% correct and "no" 100% in the dev cases.
+
+The demo's conversations:
+
+- **Help.** "Help" speaks an example for the page you're on - a different one each time - and offers the full list:
+  "Try saying "show only deposits". Want the full list of voice commands?" "Show all voice commands" goes straight to
+  the list.
+- **Confirming a transfer.** "Transfer 500 dollars to Mom" opens the form and asks "Send it?" - yes sends it (a demo:
+  no money moves), no leaves the form, and "never mind" cancels it.
+- **Help when it's going badly.** Frustration ("you're useless") gets "Sorry about that. Would you like some help?".
+  After three near misses in two minutes she asks "Having trouble? Would you like some help?" - until you decline, for
+  the visit. A near miss is an utterance that didn't act but seems meant as a command: its top choice was at least 5%
+  likely, or it began like a command's phrase ("Show me my mortgage" - at least two words, and half of them, follow a
+  phrase). On the dev cases, 8 of 9 requests the site can't do count, and 4 of 52 "none" remarks.
+
+The caption shows the question with Yes and No buttons. A question closes when you leave the page some other way, so
+a late "yes" can't send a transfer you walked away from.
+
+## The demo's voice button
 
 The demo shows one way to present it: a voice button in the header - a microphone orb that turns blue while
 listening, with a ring that follows your voice and bars while it speaks - and captions under it with what it heard
@@ -192,8 +237,8 @@ balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances
   groceries in" as help (4). The skill now asks for filler "none" cases, so the held-out fillers are no longer unseen.
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, and the social commands; 8 voices): 94% correct (audio alone 93%, text alone 79%), 3 of 416 "none"
-cases acted. By voice, from 77% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard
+settings commands, the social commands, and answers; 8 voices): 95% correct (audio alone 94%, text alone 80%), 4 of
+464 "none" cases acted (1 of 48 with a question open). By voice, from 80% (Grandma, UK) to 100% (Samantha); the misses are mostly mishearings ("transfer" heard
 as "grads for"). The social commands are 96-100% correct; before the filler rule, "hmm" acted as "thanks" and "huh" as
 "greeting", doubling the "none" cases that acted.
 
@@ -211,9 +256,11 @@ volume (`test/models/slots.json`) is 79% correct with 8 voices; its short comman
   float32 for speed.
 
 **Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
-AudioWorklet, resampling, voice detection, worker, choice, action, and spoken reply. The session - balance
-(redirected to sign-in), sign in, transactions, deposits, a remark (none), "transfer 75 dollars to Mom", never mind,
-log out - is all correct. The weather command was checked with a fixed test location and Open-Meteo's real data.
+AudioWorklet, resampling, voice detection, worker, choice, action, and spoken reply. The session's 12 utterances are
+all correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no action), "transfer 75
+dollars to Mom" and "never mind" over its question, "send 20 dollars to Dad" and "yes", "help" and "no thanks", and
+log out. Other sessions checked three near misses followed by the help offer ("yes"), frustration ("no"), the reply
+styles, a campaign date, and the weather (a fixed test location, with Open-Meteo's real data).
 Safari and Firefox are not tested.
 
 ## Limits
@@ -223,9 +270,12 @@ Safari and Firefox are not tested.
   model to hear them right. The `voice-match-model` skill writes the phrasings, and the validator measures them.
 - **Test voices:** they are synthetic. Real microphones, rooms, and accents need testing.
 - **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. The command scoring
-  rejects off-topic speech, but use confirmation for consequential actions.
-- **Spoken replies block the microphone.** The page ignores the microphone while it speaks, so a command spoken over a
-  reply is lost. Interrupting a reply (barge-in) needs echo cancellation to work on the device - a next step.
+  rejects off-topic speech, but confirm consequential actions with a question.
+- **Questions can't fill values yet.** An answer can have slots, but the demo's only question is yes-or-no: "transfer
+  money" opens the form rather than asking "How much?" and "To whom?".
+- **Spoken replies block the microphone.** The page ignores the microphone while it speaks, so a command or an answer
+  spoken over a reply or a question is lost. Interrupting (barge-in) needs echo cancellation to work on the device - a
+  next step.
 
 
 ## Development
