@@ -61,6 +61,20 @@ const ALL_NUMBERS = [
 // The filler sounds - expected, so a filler is heard as one (the chooser's isFiller), not as a command
 const FILLERS = ['hmm', 'mm', 'mhm', 'huh', 'uh', 'um', 'ah', 'oh', 'er'];
 
+// How often a suffix follows a command phrase ("please", "for me"), for every time one ends - chosen on the dev cases
+// (0.1, 0.3, and 1: 92.5%, 92.6%, and 92.4% found, end to end; none, 92.2%)
+const SUFFIX_RATE = 0.3;
+
+// How many of some phrases have each word at a position (0, the first; -1, the last)
+function wordCounts(phrases, at) {
+    const counts = new Map();
+    for (const phrase of phrases) {
+        const word = phrase.split(' ').at(at);
+        counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+    return counts;
+}
+
 
 // Parse a phrase pattern into a sequence of items: {word}, {gap}, or {options: [sequence], optional}
 export function parsePattern(pattern, words = {}, depth = 0) {
@@ -320,6 +334,24 @@ export function compileCommands(tree) {
     const patterns = [...(tree.prefixes ?? []), ...(tree.suffixes ?? []), ...commands.flatMap((command) => command.patterns)];
     const labeled = [...expectedPhrases(patterns, words, lists), ...FILLERS].map(label);
     const expect = phraseModel([...new Map(labeled.map((phrase) => [phrase.text, phrase])).values()]);
+
+    // ... with the phrases joined: after a prefix, a command phrase (each first word as often as command phrases start
+    // with it); after a command phrase, a suffix (SUFFIX_RATE as often as the phrase ends) - "can you transfer ...",
+    // "help please". Answers take neither.
+    const texts = (affixes) => [...new Set(expectedPhrases(affixes, words, lists).map((phrase) => label(phrase).text))];
+    const commandTexts = texts(commands.filter((command) => !command.answer).flatMap((command) => command.patterns));
+    const counts = new Map(expect.pairs.map(([word, next, count]) => [`${word} ${next}`, count]));
+    const join = (before, after, rate) => {
+        for (const [last, ends] of wordCounts(before, -1)) {
+            for (const [first, starts] of wordCounts(after, 0)) {
+                const key = `${last} ${first}`;
+                counts.set(key, (counts.get(key) ?? 0) + ends * rate * starts / after.length);
+            }
+        }
+    };
+    join(texts(tree.prefixes ?? []), commandTexts, 1);
+    join(commandTexts, texts(tree.suffixes ?? []), SUFFIX_RATE);
+    expect.pairs = [...counts].map(([key, count]) => [...key.split(' '), Number(count.toPrecision(3))]);
 
     // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps. The patterns
     // with the most slots come first: when two give the same words ("to savings" and "to {payee}"), the first match has

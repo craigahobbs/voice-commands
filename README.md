@@ -49,8 +49,10 @@ files are not in git. The page loads PicoHear's network (1.0 MB) and its word fi
 - **Expected phrases.** `build/compileCommands.mjs` expands the phrase patterns into the site's expected phrases - its
   commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
   phrase model (`lib/commands.js`): each word's phones (PicoVox's pronunciation), and how often each word follows
-  another. The recognizer mixes it into its language model, so a command's words are heard more readily than others;
-  a word that is only in the patterns (a name) is added to its vocabulary.
+  another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
+  suffix's first ("help please"), less often than the command ends. The recognizer mixes it into its language model,
+  so a command's words are heard more readily than others; a word that is only in the patterns (a name) is added to
+  its vocabulary.
 - **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
   from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
   values: `{amount: 500, payee: "Mom"}`.
