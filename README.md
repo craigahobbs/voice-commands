@@ -154,8 +154,8 @@ While the question is open, its answers are active along with the other commands
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question - except help, which says the question's answers and leaves it open; and the question closes 8 seconds
 after the page last spoke, without an answer. `voice.answer('yes')` answers from a button. Few answers active means
-accurate answers - in the dev cases, "yes" is 88% correct, "no" 96%, amounts 97% (with the right value), and payees
-95%.
+accurate answers - in the dev cases, "yes" is 83% correct ("yeah" and "yep" are heard as "yet"), "no" 100%, amounts
+98% (with the right value), and payees 95%.
 
 The demo's conversations:
 
@@ -199,11 +199,11 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 96%, 47% | 97% | 97% | - |
-| -30 dB | 98%, 49% | 97% | 97% | none acted |
-| -20 dB | 90%, 13% | 94% | 97% | none acted |
-| -10 dB | 69%, 0% | 81% | 97% | 2 acted |
-| 0 dB (no echo cancellation) | 54%, 0% | 79% | 97% | 2 acted |
+| none (headphones) | 98%, 48% | 98% | 98% | - |
+| -30 dB | 98%, 48% | 98% | 98% | none acted |
+| -20 dB | 91%, 12% | 88% | 96% | none acted |
+| -10 dB | 70%, 0% | 86% | 97% | 2 acted |
+| 0 dB (no echo cancellation) | 56%, 0% | 96% | 98% | 2 acted |
 
 Her echo acted only at -10 dB and louder: her greeting "I'm Demo Bank's voice assistant" was heard as "I'm done a
 bank's voice assistant", and "I'm done" is a goodbye. Her spoken help names commands ("you can check your balance"),
@@ -272,17 +272,16 @@ them heard in PicoHear's training - and 28 (including the older robotic ones) fo
 PicoHear trained on (other sentences).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, the social commands, and answers; 8 voices): 90.5% correct, 4 of 2,416 a wrong command, and 4 of
-512 "none" cases acted (2 of 48 with a question open: "hmm" heard as "2" while she asks how much). By voice, from 84%
-(Aman) to 97% (Reed, US). The misses are mishearings, mostly of short commands - "help" (83% correct) heard as "how"
-or "oh", "thank you" (thanks, 71%) as "send you", and lost endings ("withdrawals" heard as "withdrawal"); the social
-commands are 71-88% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
+settings commands, the social commands, and answers; 8 voices): 92.1% correct, 5 of 2,416 a wrong command, and 2 of
+512 "none" cases acted ("huh" and "can you hear me" heard as "home"; none with a question open). By voice, from 85%
+(Aman) to 98% (Reed, US). The misses are mishearings, mostly of short words - "show all" heard as "show", "yeah" and
+"yep" as "yet", "help" (88% correct) as "huh"; the social commands are 83-94% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
 correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
 match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 65% acted on correctly, 2% a wrong
-command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 65%, the
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 66% acted on correctly, 2% a wrong
+command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 66%, the
 others 64%. Coverage is the lever: Moonshine's measurements found the match model contains 70% of the held-out
 phrasings, and the phrasings it lacks almost never work.
 
@@ -290,7 +289,7 @@ phrasings, and the phrasings it lacks almost never work.
 digits. A test match model of bets and volume (`test/models/slots.json`) is 93% correct with 8 voices (Moonshine:
 79%); its short commands ("bet 50") are the hardest.
 
-**Speed.** From the end of speech to the action: 70-150 ms in the browser session (hearing and matching - the
+**Speed.** From the end of speech to the action: 80-170 ms in the browser session (hearing and matching - the
 voice detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to
 listen 0.2-0.3 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
 
@@ -299,7 +298,7 @@ AudioWorklet, resampling, voice detection, worker, hearing, matching, action, an
 session's utterances are correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no
 action), "transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "what can I say"
 (help, the question left open), "twenty dollars", "to my dad", and "yes", "help me", and log out. The barge-in
-session's 6 are correct. (A bare "help" in this voice is heard as "how".) Safari and Firefox are not tested.
+session's 6 are correct. Safari and Firefox are not tested.
 
 ## Limits
 
