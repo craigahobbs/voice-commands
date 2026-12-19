@@ -78,16 +78,16 @@ heldout: commands
 browser-test: commands test/session/session.wav test/session/barge.wav
 	python3 -m http.server $(PORT) --bind 127.0.0.1 > /dev/null 2>&1 & SERVER=$$!; sleep 1; \
 	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart" $(CURDIR)/test/session/session.wav 200 \
-		--expect=balance,signIn,transactions,deposits,-,transfer:amount=75:payee=Mom,cancelTransfer,transfer,amountAnswer:amount=20,payeeAnswer:payee=Dad,yes,help,no,signOut && \
+		--expect=balance,signIn,transactions,deposits,-,transfer:amount=75:payee=Mom,cancelTransfer,transfer,help,amountAnswer:amount=20,payeeAnswer:payee=Dad,yes,help,signOut && \
 	node test/browserTest.mjs "http://127.0.0.1:$(PORT)/index.html?autostart&echoCancellation=off" $(CURDIR)/test/session/barge.wav 60 \
 		--expect=balance,signIn,transfer,amountAnswer:amount=50,payeeAnswer:payee=Mom,yes; \
 	STATUS=$$?; kill $$SERVER; exit $$STATUS
 
 test/session/session.wav: test/makeSession.py Makefile
 	mkdir -p test/session
-	GAP=7 python3 test/makeSession.py $@ Samantha 6 "Show me my account balance." "Sign in." "Show my transactions." \
+	GAP=7 python3 test/makeSession.py $@ Samantha 9 "Show me my account balance." "Sign in." "Show my transactions." \
 		"Show only deposits." "I wonder what's for dinner." "Transfer 75 dollars to Mom." "Never mind." \
-		"Transfer money." "Twenty dollars." "To my dad." "Yes." "Help." "No thanks." "Log me out."
+		"Transfer money." "What can I say?" "Twenty dollars." "To my dad." "Yes." "Help me.@11" "Log me out."
 
 test/session/barge.wav: test/makeSession.py Makefile
 	mkdir -p test/session

@@ -8,8 +8,8 @@ description: Write, improve, and validate a voice-commands match model - the phr
 A site's `commands.json` holds two things:
 
 - **The choice model** - the site author's: `site` (who visits and why), `lists` (the site's named values, such as
-  payees), and the command tree - each command's `id`, `description`, a few `examples`, and child `commands` (active
-  only on their parent's page).
+  payees), and the command tree - each command's `id`, `description`, a few `examples`, its `help` (what spoken help
+  says of it), and child `commands` (active only on their parent's page).
 - **The match model** - yours: the `words`, `prefixes`, `suffixes`, and each command's `phrases` - every way people
   will say each command, as patterns. The examples are patterns of the match model, too.
 

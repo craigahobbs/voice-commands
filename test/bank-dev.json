@@ -165,9 +165,7 @@
             "what can you do",
             "I don't know what to say",
             "help please",
-            {"phrase": "help", "context": "yesNo"}
-        ],
-        "helpReference": [
+            {"phrase": "help", "context": "yesNo"},
             "what are the commands",
             "show me the voice commands",
             "list the commands",

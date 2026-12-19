@@ -5,6 +5,7 @@ import {Responses} from './lib/responses.js';
 import commands from './lib/commands.js';
 import responsesModel from './responses.json' with {'type': 'json'};
 import {speak} from 'picovox';
+import {spokenHelp} from './lib/chooser.js';
 
 
 const params = new URLSearchParams(location.search);
@@ -81,14 +82,7 @@ const pages = {
         ${state.weather === null ? '<p>Getting the weather...</p>' : `<div class="card">${state.weather.text}</div>`}
         <p class="timing">The weather comes from <a href="https://open-meteo.com/">Open-Meteo</a> and the place name from
             <a href="https://nominatim.org/">Nominatim</a> (data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
-            contributors), with your location rounded to about 10 km. Your speech never leaves your computer.</p>`,
-    'help': () => `
-        <h1>Voice commands</h1>
-        <p>Commands under a page work on that page. You can add "please", "can you", or "for me".</p>
-        <dl class="examples">${commands.commands.map((command) => `
-            <dt>${command.id}${command.parent === null ? '' : pages[command.parent] ? ` (on ${command.parent})` : ' (to answer a question)'}</dt>
-            <dd>${command.examples.map((example) => `"${example}"`).join(', ')}</dd>`).join('')}
-        </dl>`
+            contributors), with your location rounded to about 10 km. Your speech never leaves your computer.</p>`
 };
 
 
@@ -101,7 +95,7 @@ function route() {
 // Go to a page (sign in first for a protected page) - returns what to say
 const pageNames = {
     'home': 'the home page', 'balance': 'your account balance', 'transactions': 'your transactions', 'transfer': 'the transfer page',
-    'settings': 'settings', 'help': 'the voice commands', 'signin': 'sign in', 'weather': 'the weather'
+    'settings': 'settings', 'signin': 'sign in', 'weather': 'the weather'
 };
 let goingTo = null;
 function go(page) {
@@ -225,14 +219,10 @@ const actions = {
         return reply('cancelTransfer');
     },
     'settings': () => go('settings'),
-    'help': async () => {
-        const answer = await askYesNo(reply('helpExample', {'example': helpExample()}));
-        if (answer === 'yes') {
-            return helpReference();
-        }
-        return answer === 'no' ? reply('okay') : null;
-    },
-    'helpReference': () => helpReference(),
+    // What you can say now - on this page, to an open question (help leaves it open), and anywhere
+    'help': () => spokenHelp(commands, {
+        'context': route().page, 'question': voice.question?.id ?? null, 'unavailable': [state.signedIn ? 'signIn' : 'signOut']
+    }),
     'signIn': () => (route().page === 'signin' ? signIn() : go('signin')),
     'signOut': () => {
         state.signedIn = false;
@@ -318,31 +308,12 @@ function sendTransfer() {
     return said;
 }
 
-// The help page
-function helpReference() {
-    go('help');
-    return reply('helpReference');
-}
-
-// Spoken help's example - this page's commands first, then the site's main ones, a different one each time
-const HELP_TOPICS = ['balance', 'transactions', 'transfer', 'weather', 'settings'];
-const EXAMPLE_VALUES = {'amount': '50', 'payee': 'Mom'};
-let helpCount = 0;
-function helpExample() {
-    const {page} = route();
-    const ids = [...commands.commands.filter((command) => command.parent === page).map((command) => command.id), ...HELP_TOPICS.filter((id) => id !== page)];
-    const id = ids[helpCount % ids.length];
-    helpCount += 1;
-    const command = commands.commands.find((item) => item.id === id);
-    return command.examples.at(-1).replace(/<(\w+)>/g, (match, name) => EXAMPLE_VALUES[name]);
-}
-
-// Offer help - after frustration, or near misses: the help page, or (declining the near-miss offer) no more offers this
+// Offer help - after frustration, or near misses: spoken help, or (declining the near-miss offer) no more offers this
 // visit
 async function offerHelp(question, {afterNearMisses = false} = {}) {
     const answer = await askYesNo(question);
     if (answer === 'yes') {
-        return helpReference();
+        return actions.help();
     } else if (answer === 'no' && afterNearMisses) {
         sessionStorage.setItem('helpOffers', 'off');
         return reply('offerHelpDeclined');

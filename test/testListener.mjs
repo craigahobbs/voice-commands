@@ -1,7 +1,7 @@
 // Tests of listening (lib/listener.js) - each utterance heard whole and matched - and of how a transcript begins like a
-// command's phrase (lib/chooser.js)
+// command's phrase, and spoken help (lib/chooser.js)
 // usage: node --test test/testListener.mjs
-import {CommandChooser} from '../lib/chooser.js';
+import {CommandChooser, spokenHelp} from '../lib/chooser.js';
 import {Listener} from '../lib/listener.js';
 import assert from 'node:assert/strict';
 import compiled from '../lib/commands.js';
@@ -61,4 +61,31 @@ test('how many words begin like a command\'s phrase', () => {
     assert.equal(chooser.commandStart('transfer 75 dollars to my aunt'), 5);
     assert.equal(chooser.commandStart('wonder what is for dinner'), 0);
     assert.equal(chooser.commandStart(''), 0);
+});
+
+
+test('spoken help says what can be said now', () => {
+    // The bank: anywhere (sign in when signed out), on a page, and with a question open (its page's commands, too)
+    assert.equal(spokenHelp(compiled, {'context': 'home', 'unavailable': ['signOut']}),
+        'You can check your balance, see your transactions, transfer money, get the weather, change your settings, or sign in.');
+    assert.equal(spokenHelp(compiled, {'context': 'transactions', 'unavailable': ['signIn']}),
+        'Here you can show only deposits, show only withdrawals, or show them all. ' +
+        'And anywhere, you can check your balance, transfer money, get the weather, change your settings, or sign out.');
+    assert.equal(spokenHelp(compiled, {'context': 'transfer', 'question': 'howMuch'}),
+        'You can say an amount, like 50 dollars, or cancel the transfer.');
+    assert.equal(spokenHelp(compiled, {'context': 'balance', 'question': 'yesNo'}), 'You can say yes or no.');
+
+    // A nested page (its commands, then its parent's), a question without help, and nothing to say
+    const tree = {
+        'commands': [
+            {'id': 'a', 'parent': null}, {'id': 'b', 'parent': 'a'}, {'id': 'c', 'parent': 'b'}, {'id': 'd', 'parent': 'a'},
+            {'id': 'e', 'parent': null}, {'id': 'answer', 'parent': 'q'}
+        ],
+        'help': {'a': 'do a', 'b': 'do b', 'c': 'do c', 'd': 'do d'}
+    };
+    assert.equal(spokenHelp(tree, {'context': 'b'}), 'Here you can do c or do d.');
+    assert.equal(spokenHelp(tree, {'context': 'b', 'question': 'q'}), 'Here you can do c or do d.');
+    assert.equal(spokenHelp(tree), 'You can do a.');
+    assert.equal(spokenHelp({...tree, 'help': {'a': 'do a', 'e': 'do e'}}, {'context': 'a'}), 'You can do e.');
+    assert.equal(spokenHelp(tree, {'unavailable': ['a']}), null);
 });

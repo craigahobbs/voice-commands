@@ -18,9 +18,11 @@
 //   {list=V}    a fixed value - no words, but the match has the list's value V: "save <amount> {payee=Savings}"
 //
 // The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
-// [pattern], commands: [{id, description, examples: [pattern], phrases: [pattern], commands: [...]}], questions: [{id,
-// description, answers: [{id, description, examples, phrases}]}]}. Prefixes and suffixes are optional around every
-// command phrase ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
+// [pattern], commands: [{id, description, help, examples: [pattern], phrases: [pattern], commands: [...]}], questions:
+// [{id, description, help, answers: [{id, description, examples, phrases}]}]}. Prefixes and suffixes are optional around
+// every command phrase ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
+// A command's or question's help is what spoken help says of it, after "you can" ("check your balance", "say yes or
+// no" - lib/chooser.js's spokenHelp); those without it aren't mentioned.
 
 import {readFileSync, writeFileSync} from 'node:fs';
 import {loadG2p} from 'picovox/lib/g2p.js';
@@ -253,10 +255,14 @@ function expectedPhrases(patterns, words, lists) {
 export function compileCommands(tree) {
     const words = tree.words ?? {};
     const commands = [];
+    const help = {};
     const addCommands = (nodes, parent, answer = false) => {
         for (const node of nodes) {
             if (commands.some((command) => command.id === node.id)) {
                 throw new Error(`Duplicate command ID "${node.id}"`);
+            }
+            if (node.help !== undefined) {
+                help[node.id] = node.help;
             }
             const patterns = [...(node.examples ?? []), ...(node.phrases ?? [])];
             if (patterns.length === 0) {
@@ -275,6 +281,9 @@ export function compileCommands(tree) {
         }
         if ((question.answers ?? []).length === 0) {
             throw new Error(`Question "${question.id}" has no answers`);
+        }
+        if (question.help !== undefined) {
+            help[question.id] = question.help;
         }
         addCommands(question.answers, question.id, true);
     }
@@ -340,6 +349,7 @@ export function compileCommands(tree) {
                 ...(loose === exact ? {} : {loose})
             };
         }),
+        help,
         'phrases': owners.size,
         'slots': slots.list,
         'lists': lists.map(({name, values}) => ({name, values})),

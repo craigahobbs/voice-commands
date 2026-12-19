@@ -62,7 +62,7 @@ test('the longest run of the user\'s words that matches', () => {
     // Only her words - "voice" misheard as "boys", "commands" left
     chooser.setContext(null, 'yesNo');
     assert.equal(chooser.matchWithin(['boys commands'], 'Want the full list of voice commands?'), null);
-    assert.deepEqual(chooser.matchWithin(['boys commands'], 'Want some help?'), {'id': 'helpReference', 'exact': true, 'values': {}});
+    assert.deepEqual(chooser.matchWithin(['boys commands'], 'Want some help?'), {'id': 'help', 'exact': true, 'values': {}});
 
     chooser.setContext('transfer', 'toWhom');
     assert.deepEqual(chooser.matchWithin(['say my mom'], 'Who should I send it to?'), {'id': 'payeeAnswer', 'exact': true, 'values': {'payee': 'Mom'}});

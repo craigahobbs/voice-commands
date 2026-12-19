@@ -3,14 +3,15 @@
 // usage: node test/echo.mjs [--voices=quick|all|Name,...] [--raise=10] [--json=results.json]
 //   --raise - how much louder (dB) speech must be while she speaks (the voice detector's sayingRaise)
 //
-// - echo alone: each of her responses, heard back - any action is a false barge-in
+// - echo alone: each of her responses, and her spoken help (which names commands), heard back - any action is a false
+//   barge-in
 // - answers over her: an answer that starts 60% of the way through her question, as she ends, or after - the first
 //   action should be the answer
+import {CommandChooser, spokenHelp} from '../lib/chooser.js';
 import {QUICK_VOICES, VOICES} from './voices.mjs';
 import {Resampler} from '../lib/audio.js';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
-import {CommandChooser} from '../lib/chooser.js';
 import {Listener} from '../lib/listener.js';
 import {availableParallelism} from 'node:os';
 import compiled from '../lib/commands.js';
@@ -47,7 +48,7 @@ const QUESTIONS = [
         ['My mom.', 'payeeAnswer', {'payee': 'Mom'}], ['To my dad.', 'payeeAnswer', {'payee': 'Dad'}],
         ['Savings.', 'payeeAnswer', {'payee': 'Savings'}]
     ]},
-    {'said': 'Try saying "show my transactions". Want the full list of voice commands?', 'context': null, 'question': 'yesNo', 'answers': [
+    {'said': 'Having trouble? Would you like some help?', 'context': null, 'question': 'yesNo', 'answers': [
         ['Yes.', 'yes'], ['No thanks.', 'no']
     ]}
 ];
@@ -55,11 +56,11 @@ const OFFSETS = [0.6, 1, 'after'];
 
 // All of her responses (every style's), with sample values - and the question each asks
 const VALUES = {
-    'amount': '50', 'payee': 'Mom', 'example': 'show my transactions', 'timeOfDay': 'morning', 'place': 'Seattle',
+    'amount': '50', 'payee': 'Mom', 'timeOfDay': 'morning', 'place': 'Seattle',
     'temperature': '47', 'conditions': 'drizzling', 'high': '48', 'low': '42'
 };
 const QUESTION_OF = {
-    'helpExample': 'yesNo', 'offerHelp': 'yesNo', 'frustration': 'yesNo', 'howMuch': 'howMuch', 'toWhom': 'toWhom',
+    'offerHelp': 'yesNo', 'frustration': 'yesNo', 'howMuch': 'howMuch', 'toWhom': 'toWhom',
     'sendIt': 'yesNo', 'transferTo': 'yesNo', 'transferToSavings': 'yesNo'
 };
 const responsesModel = JSON.parse(readFileSync(`${root}responses.json`, 'utf8'));
@@ -68,10 +69,17 @@ const responseTexts = [responsesModel.responses, ...Object.values(responsesModel
     .map(({key, text}) => ({key, 'text': text.replace(/\{(\w+)\}/g, (match, name) => VALUES[name] ?? name)}));
 const unique = [...new Map(responseTexts.map((item) => [item.text, item])).values()];
 
+// Her spoken help - on a page, and with a question open
+const HELP = [['home', null], ['transactions', null], ['transfer', 'howMuch'], ['transfer', 'yesNo']]
+    .map(([context, question]) => ({'said': spokenHelp(compiled, {context, question, 'unavailable': ['signIn']}), context, question}));
+
 const runs = [
     ...unique.flatMap(({key, text}) => LEVELS.filter((level) => level !== null).map((level) => ({
         'kind': 'echo', key, 'said': text, 'context': ['howMuch', 'toWhom', 'transferTo', 'transferToSavings', 'sendIt'].includes(key) ? 'transfer' : null,
         'question': QUESTION_OF[key] ?? null, level
+    }))),
+    ...HELP.flatMap(({said, context, question}) => LEVELS.filter((level) => level !== null).map((level) => ({
+        'kind': 'echo', 'key': 'help', said, context, question, level
     }))),
     ...QUESTIONS.flatMap(({said, context, question, answers}) => answers.flatMap(([phrase, expect, values = {}]) => voices.flatMap((voice) =>
         OFFSETS.flatMap((offset) => LEVELS.map((level) => ({'kind': 'answer', said, context, question, phrase, expect, values, voice, offset, level}))))))

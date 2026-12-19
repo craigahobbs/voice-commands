@@ -43,7 +43,7 @@ files are not in git. The page loads PicoHear's network (1.0 MB) and its word fi
 ## How it works
 
 - **Hearing** ([PicoHear](https://github.com/craigahobbs/picohear), MIT License). A 1 MB network (4-bit weights)
-  hears speech sounds (phones) every 20 ms, and a decoder finds the words - 22,000 of them, with a language model -
+  hears speech sounds (phones) every 20 ms, and a decoder finds the words - 40,000 of them, with a language model -
   written as text, numbers in digits: "transfer 75 dollars to mom". It hears a whole utterance when it ends, in about
   5% of the utterance's length.
 - **Expected phrases.** `build/compileCommands.mjs` expands the phrase patterns into the site's expected phrases - its
@@ -55,6 +55,8 @@ files are not in git. The page loads PicoHear's network (1.0 MB) and its word fi
   from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
   values: `{amount: 500, payee: "Mom"}`.
 - **Context.** Commands under a page's command are active only on that page. Only the active commands match.
+- **Help** (`spokenHelp` in `lib/chooser.js`). What can be said now, as a sentence - from each command's and
+  question's `help`: an open question's answers, then the page's commands, then the top-level ones.
 - **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
   acts.
 - **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
@@ -74,11 +76,13 @@ patterns.
     "prefixes": ["please", "(can | could) you [please]", "I (want | need) to"],
     "suffixes": ["please", "for me"],
     "commands": [
-        {"id": "balance", "description": "show the account balances", "examples": ["show my balance"],
+        {"id": "balance", "description": "show the account balances", "help": "check your balance",
+            "examples": ["show my balance"],
             "phrases": ["[my] [account] balance", "<show> my [account] balance", "how much money do I have"]},
         {"id": "transfer", "description": "open the transfer form, optionally with an amount",
             "examples": ["transfer {amount:1-10000} dollars"], "commands": [
-                {"id": "cancelTransfer", "description": "on the transfer page, cancel it", "examples": ["cancel the transfer"]}
+                {"id": "cancelTransfer", "description": "on the transfer page, cancel it", "help": "cancel the transfer",
+                    "examples": ["cancel the transfer"]}
         ]}
     ]
 }
@@ -94,11 +98,14 @@ patterns.
 | `{list}` | one of a list's values (`"lists": {"payee": {"Mom": "[my] (mom \| mum)"}}`) |
 | `{list=V}` | a fixed value, without words: `save <amount> {payee=Savings}` has payee "Savings" |
 
+**Help.** A command's `help` is what spoken help says of it, after "you can" - "check your balance". Give it to the
+commands worth mentioning; the others (thanks, a greeting) aren't. A command with the ID `help` is the site's help.
+
 **Questions.** A site's questions go in `questions`, each with its answers - commands that are active only while the
 page asks that question (see Conversations below):
 
 ```json
-"questions": [{"id": "yesNo", "description": "a yes-or-no question", "answers": [
+"questions": [{"id": "yesNo", "description": "a yes-or-no question", "help": "say yes or no", "answers": [
     {"id": "yes", "description": "yes", "examples": ["yes"], "phrases": ["(yes | yeah | sure | okay) [please]", "go ahead"]},
     {"id": "no", "description": "no", "examples": ["no"], "phrases": ["(no | nope) [thanks | thank you]", "not now"]}
 ]}]
@@ -143,15 +150,18 @@ const answer = await voice.ask('yesNo', {'after': said});  // {id: 'yes', ...}, 
 
 While the question is open, its answers are active along with the other commands - an answer resolves the promise
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
-the question; and the question closes 8 seconds after it's said, without an answer. `voice.answer('yes')` answers from a button.
-Few answers active means accurate answers - in the dev cases, "yes" is 89% correct, "no" 96%, amounts 97% (with
-the right value), and payees 95%.
+the question - except help, which says the question's answers and leaves it open; and the question closes 8 seconds
+after the page last spoke, without an answer. `voice.answer('yes')` answers from a button. Few answers active means
+accurate answers - in the dev cases, "yes" is 88% correct, "no" 96%, amounts 97% (with the right value), and payees
+95%.
 
 The demo's conversations:
 
-- **Help.** "Help" speaks an example for the page you're on - a different one each time - and offers the full list:
-  "Try saying "show only deposits". Want the full list of voice commands?" "Show all voice commands" goes straight to
-  the list.
+- **Help.** "Help" or "what can I say" says what you can say now (`spokenHelp`). On the transactions page: "Here you
+  can show only deposits, show only withdrawals, or show them all. And anywhere, you can check your balance, transfer
+  money, get the weather, change your settings, or sign out." - sign in instead, when you're signed out. While she
+  asks how much to transfer: "You can say an amount, like 50 dollars, or cancel the transfer." - and the question
+  stays open for the answer.
 - **Transfers.** A transfer asks for what wasn't said, then confirms: "transfer money" - "How much would you like to
   transfer?" - "fifty dollars" - "Who should I send it to?" - "my mom" - "Transfer 50 dollars to Mom. Send it?" -
   "yes". "Pay the rent" knows the payee (the landlord) and asks how much; "save 50 dollars" knows both. "No" leaves
@@ -185,16 +195,17 @@ always all of it. So while she speaks:
 test voices' answers that start 60% of the way through her question, as she ends, or after her (8 voices, 14 answers
 to 4 questions), through the page's listening pipeline and its rule for acting:
 
-| Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 87 responses alone |
+| Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 91%, 51% | 94% | 91% | - |
-| -30 dB | 94%, 54% | 94% | 91% | none acted |
-| -20 dB | 76%, 22% | 84% | 94% | none acted |
-| -10 dB | 63%, 0% | 74% | 92% | 2 acted |
-| 0 dB (no echo cancellation) | 35%, 0% | 76% | 93% | 2 acted |
+| none (headphones) | 96%, 47% | 97% | 97% | - |
+| -30 dB | 98%, 49% | 97% | 97% | none acted |
+| -20 dB | 90%, 13% | 94% | 97% | none acted |
+| -10 dB | 69%, 0% | 81% | 97% | 2 acted |
+| 0 dB (no echo cancellation) | 54%, 0% | 79% | 97% | 2 acted |
 
 Her echo acted only at -10 dB and louder: her greeting "I'm Demo Bank's voice assistant" was heard as "I'm done a
-bank's voice assistant", and "I'm done" is a goodbye. The 10 dB raise matters: without it, answers at 60% were 71%
+bank's voice assistant", and "I'm done" is a goodbye. Her spoken help names commands ("you can check your balance"),
+and its echo never acted. The 10 dB raise matters: without it, answers at 60% were 71%
 correct at -30 dB, and 7% cut her off. The louder her echo, the less an answer over her is understood (two voices at
 once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
 with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
@@ -259,11 +270,11 @@ them heard in PicoHear's training - and 28 (including the older robotic ones) fo
 PicoHear trained on (other sentences).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, the social commands, and answers; 8 voices): 89.8% correct, 4 of 2,416 a wrong command, and 3 of
-512 "none" cases acted (2 of 48 with a question open: "hmm" heard as "2" while she asks how much). By voice, from 83%
-(Karen, Aman) to 97% (Reed, US). The misses are mishearings, mostly of short commands - "help" (77% correct) heard as
-"how" or "oh", "thank you" (thanks, 71%) as "send you", and lost endings ("withdrawals" heard as "withdrawal"); the
-social commands are 71-88% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
+settings commands, the social commands, and answers; 8 voices): 90.5% correct, 4 of 2,416 a wrong command, and 4 of
+512 "none" cases acted (2 of 48 with a question open: "hmm" heard as "2" while she asks how much). By voice, from 84%
+(Aman) to 97% (Reed, US). The misses are mishearings, mostly of short commands - "help" (83% correct) heard as "how"
+or "oh", "thank you" (thanks, 71%) as "send you", and lost endings ("withdrawals" heard as "withdrawal"); the social
+commands are 71-88% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
 correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
@@ -282,11 +293,11 @@ voice detector first waits 0.5 s of silence to decide speech has ended). From a 
 listen 0.2-0.3 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
 
 **Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
-AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. Of the session's 14
-utterances, 12 are correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no action),
-"transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "twenty dollars", "to my dad",
-and "yes", and log out. "Help" was heard as "how", so its question wasn't asked, and "no thanks" had nothing to
-answer. The barge-in session's 6 are correct. Safari and Firefox are not tested.
+AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. All 14 of the
+session's utterances are correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no
+action), "transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "what can I say"
+(help, the question left open), "twenty dollars", "to my dad", and "yes", "help me", and log out. The barge-in
+session's 6 are correct. (A bare "help" in this voice is heard as "how".) Safari and Firefox are not tested.
 
 ## Limits
 
