@@ -1,6 +1,6 @@
 // Tests of listening (lib/listener.js) - each utterance heard whole and matched - and of how a transcript begins like a
 // command's phrase, and spoken help (lib/chooser.js)
-// usage: node --test test/testListener.mjs
+// usage: node --test test/testListener.js
 import {CommandChooser, spokenHelp} from '../lib/chooser.js';
 import {Listener} from '../lib/listener.js';
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ test('an utterance is heard whole, with its lead-in, and matched', () => {
     const {messages, heard} = listen(['silence', 'silence', 'start', 'speech', 'speech', 'end', 'silence'], 'show my balance');
     assert.deepEqual(heard, [320 * 6]);
     assert.equal(messages[0].type, 'speech');
-    const {type, text, match, filler, echo, acted, commandWords, words, seconds} = messages[1];
+    const [, {type, text, match, filler, echo, acted, commandWords, words, seconds}] = messages;
     assert.deepEqual({type, text, match, filler, echo, acted, commandWords, words, seconds}, {
         'type': 'transcript', 'text': 'show my balance', 'match': {'id': 'balance', 'exact': true, 'values': {}}, 'filler': false,
         'echo': null, 'acted': true, 'commandWords': 3, 'words': 3, 'seconds': 0.12
@@ -88,4 +88,51 @@ test('spoken help says what can be said now', () => {
     assert.equal(spokenHelp(tree), 'You can do a.');
     assert.equal(spokenHelp({...tree, 'help': {'a': 'do a', 'e': 'do e'}}, {'context': 'a'}), 'You can do e.');
     assert.equal(spokenHelp(tree, {'unavailable': ['a']}), null);
+});
+
+
+test('a long silence keeps a short lead-in, and speech that runs on is heard at its limit', () => {
+    // 15 frames (300 ms) of lead-in at most, and at most 6 seconds of speech (300 frames)
+    const {heard} = listen([...new Array(20).fill('silence'), 'start', 'speech', 'end'], 'show my balance');
+    assert.deepEqual(heard, [320 * 18]);
+    const long = listen(['start', ...new Array(310).fill('speech')], 'show my balance');
+    assert.deepEqual(long.heard, [320 * 300]);
+    assert.equal(long.messages.filter((message) => message.type === 'transcript').length, 1);
+});
+
+
+test('held, the microphone is ignored, and speech in progress is dropped', () => {
+    const messages = [];
+    const listener = new Listener(null, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
+    const queue = ['start', 'speech', 'speech', 'end'];
+    listener.detector = {'process': () => queue.shift(), 'reset': () => null, 'noise': -60, 'raise': 0};
+    listener.process(new Float32Array(320 * 2));
+    listener.hold(true);
+    assert.equal(listener.speech, null);
+    listener.process(new Float32Array(320 * 2));
+    assert.equal(queue.length, 2);
+    listener.hold(false);
+    listener.process(new Float32Array(320 * 2));
+    assert.deepEqual(messages.map((message) => message.type), ['speech']);
+});
+
+
+test('the page\'s words said while speech is in progress are taken out, too', () => {
+    const messages = [];
+    const hearer = {'transcribe': () => 'how much would you like to transfer 20 dollars'};
+    const chooser = new CommandChooser(compiled);
+    chooser.setContext('transfer', 'howMuch');
+    const listener = new Listener(hearer, chooser, {'post': (message) => messages.push(message)});
+    const queue = ['start', 'speech', 'end'];
+    listener.detector = {'process': () => queue.shift(), 'reset': () => null, 'noise': -60, 'raise': 0};
+    listener.process(new Float32Array(320));
+    listener.saying('How much would you like to transfer?');
+    assert.equal(listener.detector.raise, 10);
+    listener.process(new Float32Array(320 * 2));
+    listener.saying(null);
+    assert.equal(listener.detector.raise, 0);
+    const transcript = messages.find((message) => message.type === 'transcript');
+    assert.equal(transcript.echo, 'how much would you like to transfer');
+    assert.deepEqual(transcript.match, {'id': 'amountAnswer', 'exact': true, 'values': {'amount': 20}});
+    assert.equal(transcript.acted, true);
 });

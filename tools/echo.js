@@ -1,6 +1,6 @@
 // Barge-in with echo - her voice (PicoVox), heard through the microphone at several levels, under answers that start
 // while she speaks, through the page's listening pipeline (lib/listener.js) and its rule for acting (lib/voice.js)
-// usage: node test/echo.mjs [--voices=quick|all|Name,...] [--raise=10] [--json=results.json]
+// usage: node tools/echo.js [--voices=quick|all|Name,...] [--raise=10] [--json=results.json]
 //   --raise - how much louder (dB) speech must be while she speaks (the voice detector's sayingRaise)
 //
 // - echo alone: each of her responses, and her spoken help (which names commands), heard back - any action is a false
@@ -8,16 +8,17 @@
 // - answers over her: an answer that starts 60% of the way through her question, as she ends, or after - the first
 //   action should be the answer
 import {CommandChooser, spokenHelp} from '../lib/chooser.js';
-import {QUICK_VOICES, VOICES} from './voices.mjs';
-import {Resampler} from '../lib/audio.js';
+import {QUICK_VOICES, VOICES} from './voices.js';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {Listener} from '../lib/listener.js';
+import {PicoHear} from 'picohear';
+import {Resampler} from '../lib/audio.js';
 import {availableParallelism} from 'node:os';
 import compiled from '../lib/commands.js';
 import {createHash} from 'node:crypto';
-import {readWav} from './wav.mjs';
-import {PicoHear} from 'picohear';
+import process from 'node:process';
+import {readWav} from './wav.js';
 import {synthesize} from 'picovox';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -29,7 +30,7 @@ const voices = voicesOption === 'quick' ? QUICK_VOICES : voicesOption === 'all' 
 const worker = option('worker', null);
 const RATE = 16000;
 
-// A typical test voice's level - the RMS of its active parts (test/cache's WAVs)
+// A typical test voice's level - the RMS of its active parts (build/cache's WAVs)
 const USER_RMS = 0.1;
 
 // Echo levels - her voice's level relative to the user's (dB), or null for none (headphones)
@@ -75,14 +76,17 @@ const HELP = [['home', null], ['transactions', null], ['transfer', 'howMuch'], [
 
 const runs = [
     ...unique.flatMap(({key, text}) => LEVELS.filter((level) => level !== null).map((level) => ({
-        'kind': 'echo', key, 'said': text, 'context': ['howMuch', 'toWhom', 'transferTo', 'transferToSavings', 'sendIt'].includes(key) ? 'transfer' : null,
+        'kind': 'echo', key, 'said': text,
+        'context': ['howMuch', 'toWhom', 'transferTo', 'transferToSavings', 'sendIt'].includes(key) ? 'transfer' : null,
         'question': QUESTION_OF[key] ?? null, level
     }))),
     ...HELP.flatMap(({said, context, question}) => LEVELS.filter((level) => level !== null).map((level) => ({
         'kind': 'echo', 'key': 'help', said, context, question, level
     }))),
-    ...QUESTIONS.flatMap(({said, context, question, answers}) => answers.flatMap(([phrase, expect, values = {}]) => voices.flatMap((voice) =>
-        OFFSETS.flatMap((offset) => LEVELS.map((level) => ({'kind': 'answer', said, context, question, phrase, expect, values, voice, offset, level}))))))
+    ...QUESTIONS.flatMap(({said, context, question, answers}) => answers.flatMap(([phrase, expect, values = {}]) =>
+        voices.flatMap((voice) => OFFSETS.flatMap((offset) => LEVELS.map((level) => ({
+            'kind': 'answer', said, context, question, phrase, expect, values, voice, offset, level
+        }))))))
 ];
 
 
@@ -124,7 +128,10 @@ if (worker !== null) {
         // typical user's (the active parts' RMS)
         const herStart = Math.round(0.5 * RATE);
         const herEnd = herStart + Math.round(her.seconds * RATE);
-        const userStart = user === null ? 0 : run.offset === 'after' ? herEnd + Math.round(0.6 * RATE) : herStart + Math.round(run.offset * her.seconds * RATE);
+        let userStart = 0;
+        if (user !== null) {
+            userStart = run.offset === 'after' ? herEnd + Math.round(0.6 * RATE) : herStart + Math.round(run.offset * her.seconds * RATE);
+        }
         const length = Math.max(herStart + her.samples.length, userStart + (user?.length ?? 0)) + 2 * RATE;
         const audio = noise(length);
         if (run.level !== null) {
@@ -140,7 +147,8 @@ if (worker !== null) {
         // Listen, in 2048-sample blocks, saying her words from when she starts until 250 ms after she ends
         const messages = [];
         let now = 0;
-        const listener = new Listener(hearer, chooser, {'sayingRaise': Number(option('raise', 10)), 'post': (message) => messages.push({...message, 'at': now})});
+        const post = (message) => messages.push({...message, 'at': now});
+        const listener = new Listener(hearer, chooser, {'sayingRaise': Number(option('raise', 10)), post});
         chooser.setContext(run.context, run.question);
         const sayingEnd = herEnd + Math.round(0.25 * RATE);
         for (let offset = 0; offset < length; offset += 2048) {
@@ -175,8 +183,9 @@ for (const run of runs.filter(({kind}) => kind === 'answer')) {
 }
 const jobs = Math.max(1, availableParallelism() - 1);
 const results = new Array(runs.length);
-await Promise.all(Array.from({'length': jobs}, (_, index) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [new URL(import.meta.url).pathname, ...args, `--worker=${index}/${jobs}`], {'stdio': ['ignore', 'pipe', 'inherit']});
+await Promise.all(Array.from({'length': jobs}, (unused, index) => new Promise((resolve, reject) => {
+    const workerArgs = [new URL(import.meta.url).pathname, ...args, `--worker=${index}/${jobs}`];
+    const child = spawn(process.execPath, workerArgs, {'stdio': ['ignore', 'pipe', 'inherit']});
     let buffer = '';
     child.stdout.on('data', (data) => {
         buffer += data;
@@ -204,8 +213,10 @@ for (const level of LEVELS.filter((item) => item !== null)) {
     console.log(`  ${levelName(level).padEnd(13)} ${String(acted.length).padStart(3)} of ${echo.length}` +
         `${acted.length > 0 ? ` - ${acted.slice(0, 4).map((result) => `"${result.said}" -> ${result.actions[0].id}`).join('; ')}` : ''}`);
 }
-console.log(`\nAnswers over her - ${voices.length} voices: the first action (correct / wrong / none), correct before she'd have ended,\nand later actions`);
-const isCorrect = (result, action) => action?.id === result.expect && Object.entries(result.values).every(([name, value]) => action.values?.[name] === value);
+console.log(`\nAnswers over her - ${voices.length} voices: the first action (correct / wrong / none), correct before she'd have ` +
+    'ended,\nand later actions');
+const isCorrect = (result, action) => action?.id === result.expect &&
+    Object.entries(result.values).every(([name, value]) => action.values?.[name] === value);
 for (const level of LEVELS) {
     const row = OFFSETS.map((offset) => {
         const set = results.filter((result) => result.kind === 'answer' && result.level === level && result.offset === offset);
@@ -213,7 +224,8 @@ for (const level of LEVELS) {
         const none = set.filter((result) => result.actions.length === 0).length;
         const later = set.filter((result) => result.actions.length > 1).length;
         const early = set.filter((result) => isCorrect(result, result.actions[0]) && result.actions[0].at < 0).length;
-        return `${offset === 'after' ? 'after her' : `at ${offset * 100}%`}: ${pct(correct, set.length)} / ${pct(set.length - correct - none, set.length)} / ` +
+        const when = offset === 'after' ? 'after her' : `at ${offset * 100}%`;
+        return `${when}: ${pct(correct, set.length)} / ${pct(set.length - correct - none, set.length)} / ` +
             `${pct(none, set.length)}${offset === 'after' ? '' : `, ${pct(early, set.length)} before she ends`}, ${later} later`;
     });
     console.log(`  ${levelName(level).padEnd(13)} ${row.join('   ')}`);
@@ -222,7 +234,8 @@ for (const level of LEVELS) {
 
 // An utterance's WAV in the speech cache
 function speechPath({voice, phrase}) {
-    return `${root}test/cache/${voice.replace(/[^A-Za-z]+/g, '-')}/${createHash('sha256').update(phrase).digest('hex').slice(0, 16)}.wav`;
+    const hash = createHash('sha256').update(phrase).digest('hex').slice(0, 16);
+    return `${root}build/cache/${voice.replace(/[^A-Za-z]+/g, '-')}/${hash}.wav`;
 }
 
 

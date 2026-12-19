@@ -1,5 +1,5 @@
 // Tests of barge-in's echo removal (lib/chooser.js) - taking the page's own words out of a transcript
-// usage: node --test test/testEcho.mjs
+// usage: node --test test/testEcho.js
 import {CommandChooser, removeEcho} from '../lib/chooser.js';
 import assert from 'node:assert/strict';
 import compiled from '../lib/commands.js';
@@ -18,7 +18,10 @@ test('an answer between her words', () => {
 });
 
 test('only her words', () => {
-    assert.deepEqual(removeEcho('Transfer fifty dollars to Mom.', CONFIRM), {'text': '', 'parts': [], 'echo': 'transfer 50 dollars to mom'});
+    assert.deepEqual(
+        removeEcho('Transfer fifty dollars to Mom.', CONFIRM),
+        {'text': '', 'parts': [], 'echo': 'transfer 50 dollars to mom'}
+    );
     assert.deepEqual(removeEcho('Send it.', CONFIRM), {'text': '', 'parts': [], 'echo': 'send it'});
 });
 
@@ -65,5 +68,8 @@ test('the longest run of the user\'s words that matches', () => {
     assert.deepEqual(chooser.matchWithin(['boys commands'], 'Want some help?'), {'id': 'help', 'exact': true, 'values': {}});
 
     chooser.setContext('transfer', 'toWhom');
-    assert.deepEqual(chooser.matchWithin(['say my mom'], 'Who should I send it to?'), {'id': 'payeeAnswer', 'exact': true, 'values': {'payee': 'Mom'}});
+    assert.deepEqual(
+        chooser.matchWithin(['say my mom'], 'Who should I send it to?'),
+        {'id': 'payeeAnswer', 'exact': true, 'values': {'payee': 'Mom'}}
+    );
 });

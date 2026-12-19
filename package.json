@@ -7,5 +7,11 @@
     "dependencies": {
         "picohear": "file:../picohear",
         "picovox": "~2.0"
+    },
+    "devDependencies": {
+        "c8": "~12.0",
+        "jsdoc": "~4.0",
+        "jsdom": "~31.0",
+        "simple-esm-lint": "~1.0"
     }
 }

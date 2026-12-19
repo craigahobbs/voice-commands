@@ -1,0 +1,219 @@
+// Tests of the command compiler (tools/compileCommands.js) - phrase patterns, the compiled commands' regular expressions
+// and expected phrases, its errors, and its command line - and of the validator's helpers (tools/voices.js, tools/wav.js)
+// usage: node --test test/testCompileCommands.js
+import {QUICK_VOICES, VOICES} from '../tools/voices.js';
+import {compileCommands, expandPhrase, parsePattern, writeCommands} from '../tools/compileCommands.js';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {Buffer} from 'node:buffer';
+import {CommandChooser} from '../lib/chooser.js';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
+import process from 'node:process';
+import {readWav} from '../tools/wav.js';
+import {test} from 'node:test';
+import {tmpdir} from 'node:os';
+
+
+const root = new URL('..', import.meta.url).pathname;
+
+// A small site - word groups, lists (values with patterns, and plain values), prefixes and suffixes, a page with a
+// child command, slots, and a question
+const TREE = {
+    // simple-esm-lint-disable-next-line no-template-curly-in-string -- "${amount}" is a phrase pattern's dollar amount
+    'words': {'amount': '({amount:1-500} [dollars] | ${amount:1-500})'},
+    'lists': {'payee': {'Mom': '[my] (mom | mother)', 'Dad': 'dad'}, 'color': ['red', 'blue']},
+    'prefixes': ['please'],
+    'suffixes': ['thanks'],
+    'commands': [
+        {'id': 'balance', 'help': 'check your balance', 'examples': ['show my balance'], 'phrases': ['... balance ...'], 'commands': [
+            {'id': 'details', 'phrases': ['... details please', 'more details']}
+        ]},
+        {'id': 'send', 'phrases': ['send <amount> to {payee}', 'save <amount> {payee=Mom}']},
+        {'id': 'paint', 'examples': ['paint it {color}'], 'phrases': ['paint {count:1-9} walls']}
+    ],
+    'questions': [{'id': 'yesNo', 'help': 'say yes or no', 'answers': [
+        {'id': 'yes', 'examples': ['yes [please]']},
+        {'id': 'no', 'phrases': ['no']}
+    ]}]
+};
+
+
+test('phrase patterns - optional words, choices, word groups, and gaps', () => {
+    const words = {'thing': '(balance | money)', 'show': '[please] (show | view)'};
+    assert.deepEqual(expandPhrase('<show> my <thing> ...', words), [
+        'please show my balance ...', 'please show my money ...', 'please view my balance ...', 'please view my money ...',
+        'show my balance ...', 'show my money ...', 'view my balance ...', 'view my money ...'
+    ]);
+    assert.deepEqual(expandPhrase('[a | b]'), ['a', 'b']);
+    assert.deepEqual(expandPhrase('(a | a)'), ['a']);
+    assert.deepEqual(parsePattern(''), []);
+    assert.deepEqual(parsePattern('to {payee}'), [{'word': 'to'}, {'word': '{payee}'}]);
+
+    assert.throws(() => expandPhrase('<nope>'), /^Error: Unknown word group "nope" in phrase "<nope>"$/);
+    assert.throws(() => expandPhrase('(a | b'), /^Error: Expected "\)" in phrase "\(a \| b"$/);
+    assert.throws(() => expandPhrase('[a)'), /^Error: Expected "]" in phrase "\[a\)"$/);
+    assert.throws(() => expandPhrase('a ] b'), /^Error: Unexpected "]" in phrase "a ] b"$/);
+    assert.throws(() => expandPhrase('<loop>', {'loop': 'x <loop>'}), /^Error: Word groups nest too deeply in "x <loop>"$/);
+});
+
+
+test('a command tree - the commands, their help, slots, lists, and examples', () => {
+    const compiled = compileCommands(TREE);
+    assert.deepEqual(compiled.commands.map(({id, parent}) => [id, parent]), [
+        ['balance', null], ['details', 'balance'], ['send', null], ['paint', null], ['yes', 'yesNo'], ['no', 'yesNo']
+    ]);
+    assert.deepEqual(compiled.help, {'balance': 'check your balance', 'yesNo': 'say yes or no'});
+    assert.deepEqual(compiled.slots, [{'name': 'amount', 'min': 1, 'max': 500}, {'name': 'count', 'min': 1, 'max': 9}]);
+    assert.deepEqual(compiled.lists, [{'name': 'payee', 'values': ['Mom', 'Dad']}, {'name': 'color', 'values': ['red', 'blue']}]);
+    assert.deepEqual(compiled.commands.map(({examples}) => examples), [
+        ['show my balance'], ['more details'], ['send <amount> dollars to <payee>', 'save <amount> dollars'], ['paint it <color>'],
+        ['yes please'], ['no']
+    ]);
+
+    // Slots only where they are; a loose pattern where there are gaps or slots (its groups are numbered apart)
+    assert.deepEqual(compiled.commands.map((command) => [command.slots ?? false, 'loose' in command]), [
+        [false, true], [false, true], [true, true], [true, true], [false, false], [false, false]
+    ]);
+
+    // The phrases without gaps (slots unfilled) - each with the prefixes and suffixes, but not the answers
+    assert.equal(compiled.phrases, 2 * 2 * (1 + 1 + 6 + 2) + 3);
+});
+
+
+test('a command tree - matching what was heard', () => {
+    const chooser = new CommandChooser(compileCommands(TREE));
+    const match = (text) => chooser.matchText(text);
+    assert.deepEqual(
+        match('please send fifty dollars to my mom thanks'),
+        {'id': 'send', 'exact': true, 'values': {'amount': 50, 'payee': 'Mom'}}
+    );
+    assert.deepEqual(match('send 7 to dad'), {'id': 'send', 'exact': true, 'values': {'amount': 7, 'payee': 'Dad'}});
+    assert.deepEqual(match('save $20'), {'id': 'send', 'exact': true, 'values': {'amount': 20, 'payee': 'Mom'}});
+    assert.equal(match('send 501 dollars to dad'), null);
+    assert.deepEqual(match('paint it blue'), {'id': 'paint', 'exact': true, 'values': {'color': 'blue'}});
+    assert.deepEqual(match('paint 3 walls'), {'id': 'paint', 'exact': true, 'values': {'count': 3}});
+    assert.deepEqual(match('what is my balance today'), {'id': 'balance', 'exact': false, 'values': {}});
+    assert.equal(match('more details'), null);
+    assert.equal(match('yes'), null);
+
+    // On the page, its child command; and the question's answers - without prefixes
+    chooser.setContext('balance', 'yesNo');
+    assert.deepEqual(match('more details thanks'), {'id': 'details', 'exact': true, 'values': {}});
+    assert.deepEqual(match('the details please'), {'id': 'details', 'exact': false, 'values': {}});
+    assert.deepEqual(match('yes please'), {'id': 'yes', 'exact': true, 'values': {}});
+    assert.equal(match('please no'), null);
+});
+
+
+test('a command tree - the expected phrases, and how their words follow each other', () => {
+    const {expect} = compileCommands(TREE);
+    for (const word of ['balance', 'mother', 'dad', 'blue', 'hundred', 'fifty', 'hmm', 'please', 'thanks']) {
+        assert.ok(word in expect.words, word);
+    }
+    const pairs = new Map(expect.pairs.map(([word, next, count]) => [`${word} ${next}`, count]));
+
+    // A prefix followed by a command's first word; a command's last word by a suffix
+    assert.ok(pairs.get('please send') > 0);
+    assert.ok(pairs.get('balance thanks') > 0);
+    assert.ok(pairs.get('please yes') === undefined);
+
+    // Without prefixes or suffixes - and a number slot without a range (0 to 1000)
+    const plain = compileCommands({'commands': [{'id': 'hi', 'phrases': ['hello there']}, {'id': 'bet', 'phrases': ['bet {n}']}]});
+    assert.deepEqual(plain.commands[0], {'id': 'hi', 'parent': null, 'examples': ['hello there'], 'exact': '^(?:hello there )$'});
+    assert.deepEqual(plain.help, {});
+    assert.deepEqual(plain.lists, []);
+    assert.deepEqual(plain.slots, [{'name': 'n', 'min': 0, 'max': 1000}]);
+    for (const word of ['one', 'thousand', 'nine', 'hundred', 'ninety']) {
+        assert.ok(word in plain.expect.words, word);
+    }
+});
+
+
+test('a command tree\'s errors', () => {
+    const commands = (...nodes) => ({'commands': nodes});
+    const errors = [
+        [commands({'id': 'a', 'phrases': ['x']}, {'id': 'a', 'phrases': ['y']}), 'Duplicate command ID "a"'],
+        [commands({'id': 'a'}), 'Command "a" has no examples or phrases'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'a', 'answers': [{'id': 'b', 'phrases': ['y']}]}]},
+            'Duplicate command or question ID "a"'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q'}]}, 'Question "q" has no answers'],
+        [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['{payee=Mom}']})}, 'Command "a" has a phrase with no words'],
+        [commands({'id': 'a', 'phrases': ['Hi']}, {'id': 'b', 'phrases': ['hi']}), 'Phrase "hi" is in commands "a" and "b"'],
+        [{'prefixes': ['please'], ...commands({'id': 'a', 'phrases': ['please go']}, {'id': 'b', 'phrases': ['go']})},
+            'Phrase "please go" is in commands "a" and "b"'],
+        [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['save {payee=Bob}']})}, 'Unknown list value "{payee=Bob}"'],
+        [commands({'id': 'a', 'phrases': ['save {nolist=Bob}']}), 'Unknown list value "{nolist=Bob}"'],
+        [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['to {payee}s']})},
+            'The list slot "{payee}" must be a word of its own, not "{payee}s"'],
+        [commands({'id': 'a', 'phrases': ['bet {n:5-1}']}), 'Bad slot range "{n:5-1}" (the most is 1000000)'],
+        [commands({'id': 'a', 'phrases': ['bet {n:0-2000000}']}), 'Bad slot range "{n:0-2000000}" (the most is 1000000)']
+    ];
+    for (const [tree, message] of errors) {
+        assert.throws(() => compileCommands(tree), {message});
+    }
+});
+
+
+test('a command tree\'s module file - and from the command line', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'compile-commands-'));
+    try {
+        const treePath = join(directory, 'site.json');
+        writeFileSync(treePath, JSON.stringify(TREE));
+        const summary = writeCommands(treePath, join(directory, 'commands.js'));
+        assert.match(summary, /^6 commands, 43 phrases, \d+ expected words and \d+ word pairs, \d+ KB$/);
+        const source = readFileSync(join(directory, 'commands.js'), 'utf8');
+        assert.ok(source.startsWith('// Generated by tools/compileCommands.js from site.json - do not edit\nexport default {'));
+        assert.deepEqual(JSON.parse(source.slice(source.indexOf('{'), -2)), compileCommands(TREE));
+
+        const output = execFileSync(process.execPath, ['tools/compileCommands.js', treePath, join(directory, 'cli.js')], {'cwd': root});
+        assert.equal(`${output}`, `${summary}\n`);
+        assert.equal(readFileSync(join(directory, 'cli.js'), 'utf8'), source);
+    } finally {
+        rmSync(directory, {'recursive': true, 'force': true});
+    }
+});
+
+
+test('the validator\'s voices - the quick ones are some of all', () => {
+    assert.equal(VOICES.length, 28);
+    assert.equal(QUICK_VOICES.length, 8);
+    assert.deepEqual(QUICK_VOICES.filter((voice) => !VOICES.includes(voice)), []);
+});
+
+
+test('the validator\'s WAV files - 16-bit, 16 kHz, mono', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'wav-'));
+    try {
+        // A WAV file with another chunk before its format
+        const wav = (rate, samples) => {
+            const data = Buffer.alloc(2 * samples.length);
+            samples.forEach((sample, ix) => data.writeInt16LE(sample, 2 * ix));
+            const list = Buffer.from('LIST\u0004\u0000\u0000\u0000abcd', 'latin1');
+            const format = Buffer.alloc(24);
+            format.write('fmt ', 0, 'ascii');
+            format.writeUInt32LE(16, 4);
+            format.writeUInt16LE(1, 8);
+            format.writeUInt16LE(1, 10);
+            format.writeUInt32LE(rate, 12);
+            format.writeUInt32LE(2 * rate, 16);
+            format.writeUInt16LE(2, 20);
+            format.writeUInt16LE(16, 22);
+            const header = Buffer.alloc(8);
+            header.write('data', 0, 'ascii');
+            header.writeUInt32LE(data.length, 4);
+            const riff = Buffer.alloc(12);
+            riff.write('RIFF', 0, 'ascii');
+            riff.writeUInt32LE(4 + list.length + format.length + header.length + data.length, 4);
+            riff.write('WAVE', 8, 'ascii');
+            return Buffer.concat([riff, list, format, header, data]);
+        };
+        writeFileSync(join(directory, 'ok.wav'), wav(16000, [0, 16384, -32768]));
+        assert.deepEqual(readWav(join(directory, 'ok.wav')), Float32Array.from([0, 0.5, -1]));
+        writeFileSync(join(directory, 'fast.wav'), wav(44100, [0]));
+        const fast = join(directory, 'fast.wav');
+        assert.throws(() => readWav(fast), {'message': `${fast}: expected 16 kHz, got 44100`});
+    } finally {
+        rmSync(directory, {'recursive': true, 'force': true});
+    }
+});

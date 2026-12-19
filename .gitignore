@@ -1,8 +1,8 @@
-# Built by make (see README.md)
-/build/https/
-/lib/commands.js
-/test/session/
-/test/cache/
+/build/
 /node_modules/
+/Makefile.base
+/jsdoc.json
+/package-lock.json
+/lib/commands.js
 .DS_Store
 __pycache__/

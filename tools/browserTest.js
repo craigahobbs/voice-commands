@@ -1,11 +1,13 @@
 // Run the demo page in headless Chrome with a WAV file as the microphone, and print the page's voice log. With
 // --expect, it fails unless the utterances' results are the expected command IDs, in order ("-" for no action, and
 // ":name=value" for each slot value).
-// usage: node test/browserTest.mjs <page URL> <microphone.wav> <seconds> [--expect=balance,signIn,-,transfer:amount=75,...]
+// usage: node tools/browserTest.js <page URL> <microphone.wav> <seconds> [--expect=balance,signIn,-,transfer:amount=75,...]
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {Buffer} from 'node:buffer';
+import {join} from 'node:path';
+import process from 'node:process';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 
 const [url, wav, seconds] = process.argv.slice(2);
 const expect = process.argv.find((arg) => arg.startsWith('--expect='))?.slice(9).split(',') ?? null;
@@ -16,12 +18,15 @@ const port = 9300 + Math.floor(Math.random() * 600);
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
     '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--window-size=1280,900',
     '--no-default-browser-check', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
-    `--use-file-for-fake-audio-capture=${wav}${process.env.NOLOOP ?? "%noloop"}`, '--autoplay-policy=no-user-gesture-required', '--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox',
+    `--use-file-for-fake-audio-capture=${wav}${process.env.NOLOOP ?? '%noloop'}`, '--autoplay-policy=no-user-gesture-required',
+    '--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox',
     // make run-https's self-signed certificate
     ...(url.startsWith('https:') ? ['--ignore-certificate-errors'] : []),
     'about:blank'
 ], {'stdio': 'ignore'});
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => {
+    setTimeout(resolve, ms);
+});
 try {
     let target = null;
     for (let tries = 0; target === null && tries < 50; tries++) {
@@ -34,7 +39,9 @@ try {
         }
     }
     const socket = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve) => socket.addEventListener('open', resolve));
+    await new Promise((resolve) => {
+        socket.addEventListener('open', resolve);
+    });
     let id = 0;
     const pending = new Map();
     socket.addEventListener('message', ({data}) => {
@@ -74,7 +81,8 @@ try {
                 results.push('-');
                 transcripts++;
             } else if (entry.event === 'choice' || entry.event === 'answer') {
-                results[results.length - 1] = entry.id + Object.entries(entry.values ?? {}).map(([name, value]) => `:${name}=${value}`).join('');
+                const values = Object.entries(entry.values ?? {}).map(([name, value]) => `:${name}=${value}`);
+                results[results.length - 1] = entry.id + values.join('');
             }
         }
         if (expect !== null && transcripts >= expect.length) {
@@ -93,7 +101,8 @@ try {
     socket.close();
     if (expect !== null) {
         const passed = results.join() === expect.join();
-        console.log(`${passed ? 'PASS' : 'FAIL'}: ${results.join(', ') || 'no utterances'}${passed ? '' : ` (expected ${expect.join(', ')})`}`);
+        const expected = passed ? '' : ` (expected ${expect.join(', ')})`;
+        console.log(`${passed ? 'PASS' : 'FAIL'}: ${results.join(', ') || 'no utterances'}${expected}`);
         process.exitCode = passed ? 0 : 1;
     }
 } finally {

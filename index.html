@@ -67,6 +67,9 @@
         </aside>
     </div>
     <script type="importmap">{"imports": {"picovox": "./node_modules/picovox/lib/index.js"}}</script>
-    <script type="module" src="app.js"></script>
+    <script type="module">
+        import {main} from './lib/app.js';
+        main(window);
+    </script>
 </body>
 </html>

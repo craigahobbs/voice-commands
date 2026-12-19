@@ -83,7 +83,7 @@ question is open (`{"phrase": "never mind", "question": "howMuch"}` - on the com
 and "none" cases with a question open (`{"phrase": "let me think", "context": "transfer", "question": "howMuch"}`).
 People answer while she's still asking (barge-in), and the page takes her own words out of what it hears over her
 speech - so an answer made only of the question's words ("send it" over "Send it?") counts only after she stops. Give
-each question answers that aren't in it ("yes", "go ahead"), and test answers over her with `node test/echo.mjs`.
+each question answers that aren't in it ("yes", "go ahead"), and test answers over her with `node tools/echo.js`.
 
 **Fixed values.** When a phrase implies a value without saying it, give it with `{list=Value}`: "save 50 dollars"
 is a transfer to savings (`"(save | deposit) <amount> {payee=Savings}"`), and "pay the rent" is to the landlord.
@@ -157,8 +157,8 @@ Compile, then test: text first (instant), then spoken (minutes).
 
 ```sh
 make commands                                         # compile - fix any error
-node test/validate.mjs test/<site>-dev.json --text    # the text matcher on the cases as written
-node test/validate.mjs test/<site>-dev.json           # spoken by 8 voices, heard, and matched
+node tools/validate.js test/<site>-dev.json --text    # the text matcher on the cases as written
+node tools/validate.js test/<site>-dev.json           # spoken by 8 voices, heard, and matched
 ```
 
 The spoken report has how often commands were acted on correctly, wrongly, or not at all, and how often "none" cases
@@ -179,7 +179,7 @@ check above.
 ### 5. Measure on held-out cases, and report
 
 ```sh
-node test/validate.mjs test/<site>-heldout.json --voices=all --commands=<old commands.json> --commands=commands.json
+node tools/validate.js test/<site>-heldout.json --voices=all --commands=<old commands.json> --commands=commands.json
 ```
 
 Report the held-out numbers for the old and new match models. Don't tune on held-out failures - if you do, say so:

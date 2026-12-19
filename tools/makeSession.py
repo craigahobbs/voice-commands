@@ -1,6 +1,6 @@
 # Make a 48 kHz "microphone" WAV for the browser test: silence, then utterances separated by GAP seconds of silence (4.5 by default - time
 # for the site's spoken reply). An utterance can give its own gap after it: "Yes.@1.5" (to talk over her reply).
-# usage: python3 makeSession.py <out.wav> <voice> <lead seconds> <utterance>...
+# usage: python3 tools/makeSession.py <out.wav> <voice> <lead seconds> <utterance>...
 import os, subprocess, sys, tempfile, wave
 
 out, voice, lead, *utterances = sys.argv[1:]

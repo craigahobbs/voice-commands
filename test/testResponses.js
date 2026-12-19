@@ -1,5 +1,5 @@
-// Tests of lib/responses.js, and of the demo's responses (responses.json and the keys app.js says)
-// usage: node --test test/testResponses.mjs
+// Tests of lib/responses.js, and of the demo's responses (responses.json and the keys lib/app.js says)
+// usage: node --test test/testResponses.js
 import {Responses, checkResponses} from '../lib/responses.js';
 import {styles as speechStyles, voices} from 'picovox';
 import assert from 'node:assert/strict';
@@ -31,6 +31,12 @@ test('the base responses, with values, capitalized', () => {
     assert.deepEqual(responses.speech(), {'voice': 'female'});
     responses.styles = ['short'];
     assert.equal(responses.text('going', {'page': 'the home page'}), 'The home page.');
+
+    // A model without styles
+    const plain = new Responses({'responses': {'hi': 'hi there.'}});
+    assert.deepEqual(plain.active(), []);
+    assert.equal(plain.text('hi'), 'Hi there.');
+    assert.equal(plain.style('short'), null);
 });
 
 test('the chosen styles, then the dated ones, then the base', () => {
@@ -55,7 +61,10 @@ test('the dates - month-day every year, across the new year, and year-month-day 
     assert.deepEqual(active('2027-01-03'), ['campaign']);
     assert.deepEqual(active('2027-01-31'), ['campaign']);
     assert.deepEqual(active('2028-01-15'), []);
-    const summer = {'responses': {'hi': 'Hi!'}, 'styles': [{'id': 'summer', 'description': 'Summer', 'from': '06-01', 'to': '08-31', 'responses': {}}]};
+    const summer = {
+        'responses': {'hi': 'Hi!'},
+        'styles': [{'id': 'summer', 'description': 'Summer', 'from': '06-01', 'to': '08-31', 'responses': {}}]
+    };
     assert.deepEqual(new Responses(summer, {'date': on('2026-07-04')}).active(), ['summer']);
     assert.deepEqual(new Responses(summer, {'date': on('2026-09-01')}).active(), []);
 });
@@ -116,7 +125,8 @@ test('the check', () => {
         'style "e"\'s "from" date is after its "to" date',
         'style "f" needs "from" and "to" dates, month-day ("12-15") or year-month-day ("2027-01-01")'
     ]);
-    assert.deepEqual(checkResponses({'responses': {'hi': 'Hi!'}, 'styles': [{'id': 'leap', 'description': 'Leap day', 'from': '02-29', 'to': '02-29', 'responses': {}}]}), []);
+    const leap = {'id': 'leap', 'description': 'Leap day', 'from': '02-29', 'to': '02-29', 'responses': {}};
+    assert.deepEqual(checkResponses({'responses': {'hi': 'Hi!'}, 'styles': [leap]}), []);
     assert.throws(() => new Responses({'responses': {'hi': 5}}), /^Error: Invalid responses: "hi" must be a text or a list of texts$/);
 });
 
@@ -128,19 +138,33 @@ test('the demo\'s responses check', () => {
     assert.deepEqual(checkResponses(demo), []);
 });
 
-test('the demo\'s speech options are PicoVox\'s', () => {
+// The problems with speech options - PicoVox's voices and styles, and a rate from 0.5 to 2
+function speechProblems(speech) {
     const voiceKeys = new Set(voices().map((voice) => voice.key));
     const styleKeys = new Set(speechStyles().map((style) => style.key));
+    return [
+        ...Object.keys(speech).filter((key) => !['voice', 'style', 'rate'].includes(key)).map((key) => `unknown option "${key}"`),
+        ...(speech.voice === undefined || voiceKeys.has(speech.voice) ? [] : [`unknown voice "${speech.voice}"`]),
+        ...(speech.style === undefined || styleKeys.has(speech.style) ? [] : [`unknown style "${speech.style}"`]),
+        ...(speech.rate === undefined || (speech.rate >= 0.5 && speech.rate <= 2) ? [] : [`rate ${speech.rate}`])
+    ];
+}
+
+test('the demo\'s speech options are PicoVox\'s', () => {
     for (const speech of [demo.speech, ...demo.styles.map((style) => style.speech)].filter(Boolean)) {
-        assert.deepEqual(Object.keys(speech).filter((key) => !['voice', 'style', 'rate'].includes(key)), []);
-        assert.ok(speech.voice === undefined || voiceKeys.has(speech.voice), speech.voice);
-        assert.ok(speech.style === undefined || styleKeys.has(speech.style), speech.style);
-        assert.ok(speech.rate === undefined || (speech.rate >= 0.5 && speech.rate <= 2), String(speech.rate));
+        assert.deepEqual(speechProblems(speech), []);
     }
+    const [{'key': voice}] = voices();
+    const [{'key': style}] = speechStyles();
+    assert.deepEqual(speechProblems({voice, style, 'rate': 1}), []);
+    assert.deepEqual(speechProblems({'voice': 'robot', 'style': 'shouty', 'rate': 3, 'pitch': 2}), [
+        'unknown option "pitch"', 'unknown voice "robot"', 'unknown style "shouty"', 'rate 3'
+    ]);
+    assert.deepEqual(speechProblems({'rate': 0.4}), ['rate 0.4']);
 });
 
 test('the demo says each response, and only those', () => {
-    const app = readFileSync(`${root}app.js`, 'utf8');
+    const app = readFileSync(`${root}lib/app.js`, 'utf8');
     // reply('key' and reply(condition ? 'key' : 'key'
     const replies = [...app.matchAll(/reply\(\s*'(\w+)'/g), ...app.matchAll(/reply\([^()]*?\?\s*'(\w+)'\s*:\s*'(\w+)'/g)];
     const said = new Set(replies.flatMap((match) => match.slice(1)));

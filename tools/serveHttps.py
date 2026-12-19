@@ -1,6 +1,6 @@
 # Serve the demo over HTTPS with a self-signed certificate - so other devices on the network (a phone) can use the
 # microphone, which browsers allow only on secure pages. Each device warns about the certificate once.
-# usage: python3 build/serveHttps.py <port> <bind> <cert.pem> <key.pem>
+# usage: python3 tools/serveHttps.py <port> <bind> <cert.pem> <key.pem>
 import http.server
 import ssl
 import sys

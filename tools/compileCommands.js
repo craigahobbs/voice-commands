@@ -1,6 +1,6 @@
 // Compile a site's command tree (JSON) into a JavaScript module the voice worker loads.
 //
-// usage: node build/compileCommands.mjs <commands.json> <out.js>
+// usage: node tools/compileCommands.js <commands.json> <out.js>
 //
 // Each command's examples and phrase patterns become regular expressions that match what PicoHear hears (the
 // transcript), and expected phrases - a phrase model the speech recognizer favors (PicoHear's phraseModel). Phrase
@@ -25,10 +25,13 @@
 // no" - lib/chooser.js's spokenHelp); those without it aren't mentioned.
 
 import {readFileSync, writeFileSync} from 'node:fs';
+import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
+import {basename} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {loadG2p} from 'picovox/lib/g2p.js';
 import {normalizeText} from '../lib/chooser.js';
 import {phraseModel} from 'picohear';
-import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
+import process from 'node:process';
 import {speechText} from 'picovox/lib/sentences.js';
 
 const {g2pModel} = await import('picovox/lib/models/g2pModel.js');
@@ -50,12 +53,12 @@ const MAX_SLOT = 1000000;
 // tens, hundreds, and thousands); and in each pattern's first phrase every number (how number words follow each other):
 // each to a hundred, then each ten to a thousand, then each hundred
 const SAMPLE_NUMBERS = [
-    ...Array.from({'length': 20}, (_, ix) => ix + 1), 25, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 300, 400, 500, 600, 700,
+    ...Array.from({'length': 20}, (unused, ix) => ix + 1), 25, 30, 40, 50, 60, 70, 80, 90, 100, 150, 200, 300, 400, 500, 600, 700,
     800, 900, 1000, 1200, 1500, 2000, 2500, 5000, 10000
 ];
 const ALL_NUMBERS = [
-    ...Array.from({'length': 100}, (_, ix) => ix + 1), ...Array.from({'length': 90}, (_, ix) => 110 + 10 * ix),
-    ...Array.from({'length': 90}, (_, ix) => 1100 + 100 * ix), 10000
+    ...Array.from({'length': 100}, (unused, ix) => ix + 1), ...Array.from({'length': 90}, (unused, ix) => 110 + 10 * ix),
+    ...Array.from({'length': 90}, (unused, ix) => 1100 + 100 * ix), 10000
 ];
 
 // The filler sounds - expected, so a filler is heard as one (the chooser's isFiller), not as a command
@@ -143,14 +146,16 @@ function expandSequence(sequence) {
 
 // Expand a phrase pattern into its phrases
 export function expandPhrase(pattern, words = {}) {
-    return [...new Set(expandSequence(parsePattern(pattern, words)).map((phrase) => phrase.join(' ')).filter((phrase) => phrase !== ''))];
+    const phrases = expandSequence(parsePattern(pattern, words)).map((phrase) => phrase.join(' '));
+    return [...new Set(phrases.filter((phrase) => phrase !== ''))];
 }
 
 
 // A parsed pattern's regular expression source, for normalized text with a space after each word. Without gaps, a
 // gap never matches. A slot is a named group of digits - "s<slot index>_<count>".
 function sequenceRegex(sequence, gaps, slots) {
-    const literal = (text) => normalizeText(text).split(' ').filter((word) => word !== '').map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const literal = (text) => normalizeText(text).split(' ').filter((word) => word !== '')
+        .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return sequence.map((item) => {
         if ('word' in item) {
             if (!item.word.includes('{')) {
@@ -164,14 +169,14 @@ function sequenceRegex(sequence, gaps, slots) {
                 if (value < 0) {
                     throw new Error(`Unknown list value "${item.word}"`);
                 }
-                slots.groups = (slots.groups ?? 0) + 1;
+                slots.groups += 1;
                 return `(?<l${list}v${value}_${slots.groups}>)`;
             }
             const list = listIndex(slots, item.word);
             if (list >= 0) {
                 // A list slot - a named group for each value
                 return `(?:${slots.lists[list].patterns.map((pattern, value) => {
-                    slots.groups = (slots.groups ?? 0) + 1;
+                    slots.groups += 1;
                     return `(?<l${list}v${value}_${slots.groups}>${sequenceRegex(parsePattern(pattern, slots.words), false, slots)})`;
                 }).join('|')})`;
             }
@@ -180,7 +185,7 @@ function sequenceRegex(sequence, gaps, slots) {
                     return literal(part).join(' ');
                 }
                 const index = slotIndex(slots, part);
-                slots.groups = (slots.groups ?? 0) + 1;
+                slots.groups += 1;
                 return `(?<s${index}_${slots.groups}>\\d+)`;
             });
             return `${parts.join('')} `;
@@ -231,7 +236,9 @@ function label(text) {
 // The expected phrases of phrase patterns - their slots filled (a number slot with the sample numbers, and in a
 // pattern's first phrase every number; a list slot with each value; a fixed value with nothing), split at their gaps
 function expectedPhrases(patterns, words, lists) {
-    const listValues = Object.fromEntries(lists.map(({name, patterns: values}) => [name, values.flatMap((pattern) => expandPhrase(pattern, words))]));
+    const listValues = Object.fromEntries(
+        lists.map(({name, patterns: values}) => [name, values.flatMap((pattern) => expandPhrase(pattern, words))])
+    );
     const phrases = new Set();
     const fill = (phrase, first) => {
         const slot = /\{(\w+)(?::(\d+)-(\d+)|=([^}\s]+))?\}/.exec(phrase);
@@ -303,7 +310,8 @@ export function compileCommands(tree) {
     }
 
     // Each command's phrases (without gaps), with the optional prefixes and suffixes - a phrase is one command's
-    const withoutGaps = (patterns) => patterns.flatMap((pattern) => expandPhrase(pattern, words)).filter((phrase) => !phrase.split(' ').includes('...'));
+    const withoutGaps = (patterns) => patterns.flatMap((pattern) => expandPhrase(pattern, words))
+        .filter((phrase) => !phrase.split(' ').includes('...'));
     const prefixes = ['', ...withoutGaps(tree.prefixes ?? [])];
     const suffixes = ['', ...withoutGaps(tree.suffixes ?? [])];
     const owners = new Map();
@@ -328,11 +336,11 @@ export function compileCommands(tree) {
         const entries = Array.isArray(values) ? values.map((value) => [value, value]) : Object.entries(values);
         return {name, 'values': entries.map(([value]) => value), 'patterns': entries.map(([, pattern]) => pattern)};
     });
-    const slots = {'list': [], lists, words};
+    const slots = {'list': [], lists, words, 'groups': 0};
 
     // The expected phrases - the commands', the prefixes and suffixes, and the filler sounds - as PicoHear's phrase model
-    const patterns = [...(tree.prefixes ?? []), ...(tree.suffixes ?? []), ...commands.flatMap((command) => command.patterns)];
-    const labeled = [...expectedPhrases(patterns, words, lists), ...FILLERS].map(label);
+    const allPatterns = [...(tree.prefixes ?? []), ...(tree.suffixes ?? []), ...commands.flatMap((command) => command.patterns)];
+    const labeled = [...expectedPhrases(allPatterns, words, lists), ...FILLERS].map(label);
     const expect = phraseModel([...new Map(labeled.map((phrase) => [phrase.text, phrase])).values()]);
 
     // ... with the phrases joined: after a prefix, a command phrase (each first word as often as command phrases start
@@ -390,11 +398,18 @@ export function compileCommands(tree) {
 }
 
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
-    const [commandsPath, outPath] = process.argv.slice(2);
+// Compile a command tree file (JSON) into a module file - returns a summary
+export function writeCommands(commandsPath, outPath) {
     const compiled = compileCommands(JSON.parse(readFileSync(commandsPath, 'utf8')));
-    const source = `// Generated by build/compileCommands.mjs from ${commandsPath.split('/').pop()} - do not edit\nexport default ${JSON.stringify(compiled)};\n`;
+    const source = `// Generated by tools/compileCommands.js from ${basename(commandsPath)} - do not edit\n` +
+        `export default ${JSON.stringify(compiled)};\n`;
     writeFileSync(outPath, source);
-    console.log(`${compiled.commands.length} commands, ${compiled.phrases} phrases, ${Object.keys(compiled.expect.words).length} expected words ` +
-        `and ${compiled.expect.pairs.length} word pairs, ${(source.length / 1024).toFixed(0)} KB`);
+    return `${compiled.commands.length} commands, ${compiled.phrases} phrases, ` +
+        `${Object.keys(compiled.expect.words).length} expected words and ${compiled.expect.pairs.length} word pairs, ` +
+        `${(source.length / 1024).toFixed(0)} KB`;
+}
+
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    console.log(writeCommands(process.argv[2], process.argv[3]));
 }

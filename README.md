@@ -1,5 +1,7 @@
 # Voice commands for static web sites
 
+[![Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/badge.svg)](https://craigahobbs.github.io/responsible-maintenance/)
+
 A static web page you can talk to. It listens to the microphone for a site's fixed set of commands: it hears each
 utterance as text, with a small speech recognizer that favors the site's phrases, and acts on the command whose
 phrase patterns match the text. Commands can take numbers ("transfer 50 dollars"). Speech recognition runs in the
@@ -32,12 +34,13 @@ once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit 
 
 `make run` compiles `commands.json` to `lib/commands.js`, and installs PicoHear and PicoVox (`npm install`). You need
 Node.js 22 or later and Python 3 (for `http.server`). Until PicoHear is published, it comes from a checkout beside this
-one (`../picohear`); npm copies it into `node_modules` (`--install-links`), so the directory has no links, and make
-copies it again when it changes.
+one (`../picohear`); npm copies it into `node_modules` (`install-links`, in `.npmrc`), so the directory has no links,
+and make copies it again when it changes.
 
-To publish the site, run `make commands node_modules`, then upload the directory to any static host. The generated
-files are not in git. The page loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from
-`node_modules/picohear/model/` - 1.4 MB with brotli, 1.5 MB with gzip.
+To publish the site, run `make app`, then upload `build/app/` to any static host: the page, the app (`lib/`), and
+PicoHear and PicoVox (in `node_modules/`, as the page imports them). The generated files are not in git. The page
+loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/picohear/model/` - 1.4 MB with brotli,
+1.5 MB with gzip.
 
 
 ## How it works
@@ -46,7 +49,7 @@ files are not in git. The page loads PicoHear's network (1.0 MB) and its word fi
   hears speech sounds (phones) every 20 ms, and a decoder finds the words - 40,000 of them, with a language model -
   written as text, numbers in digits: "transfer 75 dollars to mom". It hears a whole utterance when it ends, in about
   5% of the utterance's length.
-- **Expected phrases.** `build/compileCommands.mjs` expands the phrase patterns into the site's expected phrases - its
+- **Expected phrases.** `tools/compileCommands.js` expands the phrase patterns into the site's expected phrases - its
   commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
   phrase model (`lib/commands.js`): each word's phones (PicoVox's pronunciation), and how often each word follows
   another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
@@ -193,7 +196,7 @@ always all of it. So while she speaks:
 - only an exact command or answer in the rest acts: "Transfer 50 dollars to Mom. Yes. Shall I send it?" is "yes", and
   her own "send it" is nothing.
 
-`node test/echo.mjs` measures it: her voice (PicoVox), with a room's reflections, mixed at several levels under the
+`node tools/echo.js` measures it: her voice (PicoVox), with a room's reflections, mixed at several levels under the
 test voices' answers that start 60% of the way through her question, as she ends, or after her (8 voices, 14 answers
 to 4 questions), through the page's listening pipeline and its rule for acting:
 
@@ -319,23 +322,31 @@ session's 6 are correct. Safari and Firefox are not tested.
 
 ## Development
 
-- **`node test/validate.mjs <cases.json>`** - validates a match model: static checks, the text matcher, then the
+Voice commands is developed using [javascript-build](https://github.com/craigahobbs/javascript-build#readme):
+
+```sh
+make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
+```
+
+- **`make test`** - the unit tests (`test/`, in jsdom for the demo): the demo, the page API, the worker, listening,
+  matching, barge-in's echo removal, audio, the responses (and that the demo says every response and no others), and
+  the command compiler.
+- **`node tools/validate.js <cases.json>`** - validates a match model: static checks, the text matcher, then the
   cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
-  what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `test/cache/`.
-- **`make test`** - the unit tests: the responses, the demo's responses check, barge-in's echo removal, and listening.
-- **`node test/echo.mjs`** - measures barge-in: answers over her voice, at several echo levels (see above).
+  what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
+- **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see above).
 - **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices. It
   fails just under the target: 89.8% correct (90%).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
   main one, and one that talks over her replies. `PORT=...` if 8000 is taken.
-- **`make clean`** - removes everything built.
+- **`make clean`** - removes everything built, the speech cache too.
 
 
 ## Files
 
-- `index.html`, `app.js`, `style.css` - the demo site
+- `index.html`, `lib/app.js`, `style.css` - the demo site (`main(window)`)
 - `commands.json` - the demo site's choice model and match model
 - `responses.json` - the demo site's responses and styles
 - `lib/voice.js` - the page API (`VoiceCommands`)
@@ -345,12 +356,13 @@ session's 6 are correct. Safari and Firefox are not tested.
 - `lib/capture.js` - the microphone audio worklet
 - `lib/chooser.js` - matching, and her echo's removal
 - `lib/audio.js` - resampler and voice detector
-- `build/compileCommands.mjs` - the command compiler: the regular expressions, and the expected phrases
-- `build/serveHttps.py` - `make run-https`'s server
+- `tools/compileCommands.js` - the command compiler: the regular expressions, and the expected phrases
+- `tools/validate.js`, `tools/echo.js`, `tools/browserTest.js` - the validator, the echo measurement, and the browser
+  test (with `tools/voices.js`, `tools/wav.js`, and `tools/makeSession.py`)
+- `tools/serveHttps.py` - `make run-https`'s server
 - `.claude/skills/voice-match-model/` - the skill for writing match models
-- `test/` - the validator, the browser test, the echo measurement, and the unit tests; `test/bank-dev.json` and
-  `test/bank-heldout.json` - the demo's dev and held-out cases; `test/models/` - a test match model with number slots
-  (bets and volume)
+- `test/` - the unit tests; `test/bank-dev.json` and `test/bank-heldout.json` - the demo's dev and held-out cases;
+  `test/models/` - a test match model with number slots (bets and volume)
 
 
 ## License
