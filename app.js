@@ -450,13 +450,12 @@ function say(text) {
     showAssistant('speaking');
     speaking = text;
     const finished = speech;
-    speech.finished.finally(() => {
+    return speech.finished.catch((error) => log.push({'event': 'error', 'message': `speech: ${error.message}`})).finally(() => {
         if (speech === finished) {
             speaking = null;
             showAssistant(voice.listening ? 'listening' : 'off');
         }
     });
-    return speech.finished.catch((error) => log.push({'event': 'error', 'message': `speech: ${error.message}`}));
 }
 
 
