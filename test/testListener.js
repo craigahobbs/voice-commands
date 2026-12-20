@@ -8,16 +8,21 @@ import compiled from '../lib/commands.js';
 import {test} from 'node:test';
 
 
-// Listen to 20 ms frames whose detector states are given (a fake detector), with a fake hearer that hears text
-function listen(states, text, {said = null, context = null, question = null} = {}) {
+// Listen to 20 ms frames whose detector states are given (a fake detector), with a fake hearer that hears text (and, as
+// free speech, the free text - the text by default)
+function listen(states, text, {said = null, context = null, question = null, dictation = null, free = text} = {}) {
     const messages = [];
     const heard = [];
-    const hearer = {'transcribe': (audio) => {
-        heard.push(audio.length);
-        return text;
-    }};
+    const hearer = {
+        'transcribe': (audio) => {
+            heard.push(audio.length);
+            return text;
+        },
+        'dictate': () => free
+    };
     const listener = new Listener(hearer, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
     listener.chooser.setContext(context, question);
+    listener.dictate(dictation);
     const queue = [...states];
     listener.detector = {'process': () => queue.shift(), 'reset': () => null, 'noise': -60, 'raise': 0};
     listener.saying(said);
@@ -30,10 +35,10 @@ test('an utterance is heard whole, with its lead-in, and matched', () => {
     const {messages, heard} = listen(['silence', 'silence', 'start', 'speech', 'speech', 'end', 'silence'], 'show my balance');
     assert.deepEqual(heard, [320 * 6]);
     assert.equal(messages[0].type, 'speech');
-    const [, {type, text, match, filler, echo, acted, commandWords, words, seconds}] = messages;
-    assert.deepEqual({type, text, match, filler, echo, acted, commandWords, words, seconds}, {
+    const [, {type, text, match, filler, echo, acted, dictation, commandWords, words, seconds}] = messages;
+    assert.deepEqual({type, text, match, filler, echo, acted, dictation, commandWords, words, seconds}, {
         'type': 'transcript', 'text': 'show my balance', 'match': {'id': 'balance', 'exact': true, 'values': {}}, 'filler': false,
-        'echo': null, 'acted': true, 'commandWords': 3, 'words': 3, 'seconds': 0.12
+        'echo': null, 'acted': true, 'dictation': null, 'commandWords': 3, 'words': 3, 'seconds': 0.12
     });
     assert.equal(messages.length, 2);
 });
@@ -135,4 +140,57 @@ test('the page\'s words said while speech is in progress are taken out, too', ()
     assert.equal(transcript.echo, 'how much would you like to transfer');
     assert.deepEqual(transcript.match, {'id': 'amountAnswer', 'exact': true, 'values': {'amount': 20}});
     assert.equal(transcript.acted, true);
+});
+
+
+test('in dictation, speech is free text - but its commands act on an exact match', () => {
+    // Free speech - heard again with the general language model
+    const free = listen(['start', 'end'], 'what is my balance of nature', {'dictation': ['help'], 'free': 'what is the balance of nature'});
+    assert.equal(free.messages[1].acted, false);
+    assert.equal(free.messages[1].dictation, 'what is the balance of nature');
+
+    // Its commands act on an exact match - and other commands, or a loose match, are dictation
+    const help = listen(['start', 'end'], 'help', {'dictation': ['help'], 'free': 'help'});
+    assert.deepEqual([help.messages[1].acted, help.messages[1].dictation], [true, null]);
+    const other = listen(['start', 'end'], 'show my balance', {'dictation': ['help']});
+    assert.deepEqual([other.messages[1].acted, other.messages[1].dictation], [false, 'show my balance']);
+    const messages = [];
+    const tree = {
+        'commands': [{'id': 'stop', 'parent': null, 'exact': '^stop $', 'loose': '^(?:\\S+ ){0,3}stop $'}], 'expect': {'pairs': []}
+    };
+    const looseHearer = {'transcribe': () => 'please just stop', 'dictate': () => 'please just stop'};
+    const looseListener = new Listener(looseHearer, new CommandChooser(tree), {'post': (message) => messages.push(message)});
+    looseListener.dictate(['stop']);
+    const queue = ['start', 'end'];
+    looseListener.detector = {'process': () => queue.shift(), 'reset': () => null, 'noise': -60, 'raise': 0};
+    looseListener.process(new Float32Array(640));
+    const [, loose] = messages.filter((message) => message.type !== 'level');
+    assert.deepEqual(loose.match, {'id': 'stop', 'exact': false, 'values': {}});
+    assert.deepEqual([loose.acted, loose.dictation], [false, 'please just stop']);
+
+    // A filler sound, or nothing heard as free speech, isn't dictation
+    assert.equal(listen(['start', 'end'], 'hmm', {'dictation': []}).messages[1].dictation, null);
+    assert.equal(listen(['start', 'end'], 'home', {'dictation': [], 'free': 'uh'}).messages[1].dictation, null);
+    assert.equal(listen(['start', 'end'], 'home', {'dictation': [], 'free': ' '}).messages[1].dictation, null);
+
+    // Over the page's speech, it isn't dictation (its echo garbles it) - only its commands act
+    const said = 'Here is what I found.';
+    const echo = listen(['start', 'end'], 'here is what i found help', {said, 'dictation': ['help']});
+    assert.deepEqual([echo.messages[1].acted, echo.messages[1].dictation], [true, null]);
+    const echoOther = listen(['start', 'end'], 'here is what i found go home', {said, 'dictation': ['help']});
+    assert.deepEqual([echoOther.messages[1].acted, echoOther.messages[1].dictation], [false, null]);
+});
+
+
+test('in dictation, speech pauses longer before it ends, and runs on longer', () => {
+    const listener = new Listener(null, new CommandChooser(compiled), {'post': null});
+    assert.equal(listener.detector.endFrames, 25);
+    listener.dictate([]);
+    assert.equal(listener.detector.endFrames, 50);
+    listener.dictate(null);
+    assert.equal(listener.detector.endFrames, 25);
+
+    // At most 30 seconds of speech (1500 frames)
+    const long = listen(['start', ...new Array(1510).fill('speech')], 'tell me a story', {'dictation': []});
+    assert.deepEqual(long.heard, [320 * 1500]);
 });

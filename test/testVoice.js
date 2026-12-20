@@ -150,7 +150,7 @@ const flush = () => setImmediate();
 // The events a VoiceCommands dispatches - [type, detail]
 function record(voice) {
     const events = [];
-    for (const type of ['state', 'progress', 'level', 'speech', 'transcript', 'choice', 'error', 'question', 'answer']) {
+    for (const type of ['state', 'progress', 'level', 'speech', 'transcript', 'choice', 'error', 'question', 'answer', 'dictation']) {
         voice.addEventListener(type, ({detail}) => events.push([type, detail]));
     }
     return events;
@@ -182,17 +182,19 @@ async function start(voice, {label, deviceId} = {}) {
 }
 
 
-test('the options - the commands relative to the page, and the model files beside the library', () => {
+test('the options - the commands relative to the page, and PicoHear beside the library', () => {
     const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
     assert.equal(voice.options.commandsUrl, 'https://site.test/app/lib/commands.js');
+    assert(voice.options.picohearUrl.endsWith('/node_modules/picohear/lib/index.js'));
     assert(voice.options.modelUrl.endsWith('/node_modules/picohear/model/picohear.safetensors'));
     assert(voice.options.wordsUrl.endsWith('/node_modules/picohear/model/words.bin'));
     assert.deepEqual([voice.bargeIn, voice.echoCancellation, voice.deviceId, voice.listening], [true, true, null, false]);
 
     const custom = new VoiceCommands({
-        'commandsUrl': '/c.js', 'bargeIn': false, 'echoCancellation': false, 'deviceId': 'usb', 'modelUrl': 'm', 'wordsUrl': 'w'
+        'commandsUrl': '/c.js', 'bargeIn': false, 'echoCancellation': false, 'deviceId': 'usb', 'picohearUrl': 'p', 'modelUrl': 'm',
+        'wordsUrl': 'w'
     });
-    assert.deepEqual(custom.options, {'commandsUrl': 'https://site.test/c.js', 'modelUrl': 'm', 'wordsUrl': 'w'});
+    assert.deepEqual(custom.options, {'commandsUrl': 'https://site.test/c.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'});
     assert.deepEqual([custom.bargeIn, custom.echoCancellation, custom.deviceId], [false, false, 'usb']);
 });
 
@@ -209,7 +211,7 @@ test('the microphones - none on an insecure page', async () => {
 
 
 test('loading - once, with the context; the progress, and an error', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'modelUrl': 'm', 'wordsUrl': 'w'});
+    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'});
     const events = record(voice);
     voice.setContext('home');
     const loading = voice.load();
@@ -219,8 +221,9 @@ test('loading - once, with the context; the progress, and an error', async () =>
     assert(worker.url.endsWith('/lib/worker.js'));
     assert.deepEqual(worker.options, {'type': 'module'});
     assert.deepEqual(worker.messages, [
-        {'type': 'load', 'commandsUrl': 'https://site.test/app/lib/commands.js', 'modelUrl': 'm', 'wordsUrl': 'w'},
-        {'type': 'context', 'id': 'home', 'question': null}
+        {'type': 'load', 'commandsUrl': 'https://site.test/app/lib/commands.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'},
+        {'type': 'context', 'id': 'home', 'question': null},
+        {'type': 'dictation', 'commands': null}
     ]);
     worker.send({'type': 'progress', 'loaded': 10, 'total': 100});
     worker.send({'type': 'error', 'message': 'Could not load m (404)'});
@@ -388,8 +391,8 @@ test('the worker\'s messages - transcripts act, and other messages are events', 
     await start(voice);
     const events = record(voice);
     const match = {'id': 'home', 'exact': true, 'values': {}};
-    voice.worker.send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'ms': 30});
-    voice.worker.send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'ms': 20});
+    voice.worker.send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
+    voice.worker.send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
     voice.worker.send({'type': 'level', 'level': -40, 'noise': -60, 'speaking': false});
     voice.worker.send({'type': 'speech'});
     voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
@@ -468,6 +471,91 @@ test('questions - answered, answered from a button, help, another command, and n
         const stopped = voice.ask('yesNo');
         voice.stop();
         assert.equal(await stopped, null);
+    } finally {
+        mock.timers.reset();
+    }
+});
+
+
+test('dictation - its text, typed, a command, help, a filler, no text in time, and with a question', async () => {
+    mock.timers.enable({'apis': ['setTimeout']});
+    try {
+        const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        await start(voice);
+        const events = record(voice);
+        const {messages} = voice.worker;
+
+        // Its text, by voice - no timeout by default; a transcript with no dictation (a filler) leaves it open
+        const dictated = voice.dictate({'commands': ['home']});
+        assert.deepEqual(messages.at(-1), {'type': 'dictation', 'commands': ['home']});
+        await flush();
+        mock.timers.tick(60000);
+        voice.worker.send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
+        assert.notEqual(voice.dictating, null);
+        voice.worker.send({
+            'type': 'transcript', 'text': 'why is the sky blue', 'match': null, 'acted': false, 'dictation': 'why is the sky blue',
+            'seconds': 1.5, 'ms': 80
+        });
+        assert.deepEqual(await dictated, {'text': 'why is the sky blue', 'source': 'voice', 'seconds': 1.5, 'ms': 80});
+        assert.deepEqual(messages.at(-1), {'type': 'dictation', 'commands': null});
+        assert.deepEqual(events.filter(([type]) => type === 'dictation'), [
+            ['dictation', {'open': true, 'text': null}],
+            ['dictation', {'open': false, 'text': 'why is the sky blue'}]
+        ]);
+
+        // Typed - and no dictation to give text to
+        const typed = voice.dictate();
+        assert.deepEqual(messages.at(-1), {'type': 'dictation', 'commands': []});
+        assert.equal(voice.dictation('hello'), true);
+        assert.deepEqual(await typed, {'text': 'hello', 'source': 'click'});
+        assert.equal(voice.dictation('hello'), false);
+
+        // Help leaves it open; another command closes it, without text
+        events.length = 0;
+        const commanded = voice.dictate({'commands': ['help', 'home']});
+        voice.act({'id': 'help', 'values': {}, 'source': 'voice'});
+        assert.notEqual(voice.dictating, null);
+        voice.act({'id': 'home', 'values': {}, 'source': 'voice'});
+        assert.equal(await commanded, null);
+        assert.deepEqual(events.map(([type]) => type), ['dictation', 'choice', 'dictation', 'choice']);
+
+        // No text in time - the timeout starts once it's said, and restarts after the page speaks
+        let said = null;
+        const timed = voice.dictate({'timeout': 1000, 'after': new Promise((resolve) => {
+            said = resolve;
+        })});
+        await flush();
+        mock.timers.tick(5000);
+        assert.notEqual(voice.dictating, null);
+        said();
+        await flush();
+        const speech = voice.speaking('Go ahead', Promise.resolve());
+        mock.timers.tick(1000);
+        assert.notEqual(voice.dictating, null);
+        await flush();
+        mock.timers.tick(250);
+        await speech;
+        mock.timers.tick(999);
+        assert.notEqual(voice.dictating, null);
+        mock.timers.tick(1);
+        assert.equal(await timed, null);
+
+        // A question closes it, and it closes a question; an earlier one said doesn't restart the timeout
+        let firstSaid = null;
+        const first = voice.dictate({'timeout': 1000, 'after': new Promise((resolve) => {
+            firstSaid = resolve;
+        })});
+        const question = voice.ask('yesNo');
+        assert.equal(await first, null);
+        firstSaid();
+        await flush();
+        const second = voice.dictate();
+        assert.equal(await question, null);
+        assert.equal(voice.question, null);
+
+        // Stopping closes it
+        voice.stop();
+        assert.equal(await second, null);
     } finally {
         mock.timers.reset();
     }

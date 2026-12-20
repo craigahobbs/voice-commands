@@ -43,7 +43,10 @@ simplification loop.
 ## Code
 
 - `lib/` - the voice commands library (browser ES modules) and the demo (`lib/app.js`, `main(window)` - importing it
-  does nothing). PicoVox is imported bare (`picovox`, the page's import map); PicoHear by its path in `node_modules/`.
+  does nothing). PicoVox is imported bare (`picovox`, the page's import map); the worker imports PicoHear from the
+  `picohearUrl` option (its path in `node_modules/` by default). The library is also vendored by other sites
+  (ollama-chat copies it - `make voice` there): keep it general - commands and dictation (`dictate`) - and keep the demo
+  out of it.
 - `tools/compileCommands.js` - the command compiler (`make commands`); `tools/validate.js` and the voice-match-model
   skill (`.claude/skills/voice-match-model/`) for match models
 - `test/` - `node --test` unit tests; jsdom and fakes stand in for the browser (the microphone, audio, worker, speech,

@@ -66,6 +66,9 @@ loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/
   acts.
 - **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
   ignore the microphone while it speaks, so it doesn't hear itself - keep replies short.
+- **Dictation** (`lib/hearing.js`). A page can also take free speech - a message, say (see Dictation below). The
+  recognizer then hears the utterance a second time with its general language model alone, without the site's
+  phrases: the network runs once, and its two decoders - one favoring the site's phrases, one not - each find words.
 
 
 ## Define commands
@@ -143,6 +146,41 @@ button.onclick = () => voice.start();  // from a click, for microphone permissio
 
 A `choice` is the command the transcript matches (`source: "voice"`). `VoiceCommands.microphones()` and the
 `deviceId` property choose the microphone; if it disconnects, listening stops with an `error` event.
+
+**In another site.** The library is `lib/` without the demo (`app.js`) and its compiled commands: `audio.js`,
+`capture.js`, `chooser.js`, `hearing.js`, `listener.js`, `responses.js`, `voice.js`, and `worker.js`. Compile the
+site's own `commands.json` with `tools/compileCommands.js`. PicoHear is beside the library by default
+(`../node_modules/picohear/` - its `lib/` and `model/`); a site that serves it elsewhere gives its URLs:
+
+```js
+const voice = new VoiceCommands({
+    'commandsUrl': 'voice/commands.js', 'picohearUrl': '/picohear/lib/index.js',
+    'modelUrl': '/picohear/model/picohear.safetensors', 'wordsUrl': '/picohear/model/words.bin'
+});
+```
+
+## Dictation
+
+A page can take free speech - a chat message, a note - as well as commands:
+
+```js
+const dictated = await voice.dictate({'commands': ['stop', 'help']});  // {text, source: 'voice', seconds, ms}, or null
+```
+
+The next utterance is the text, heard with PicoHear's general language model - not the site's phrases, which would
+make every sentence sound like a command. While dictation is open:
+
+- only its commands act (an exact match of the whole utterance - "stop"), and one that does closes it (null - its
+  `choice` event follows) - but help, which says what can be said and leaves it open;
+- speech may pause for a second before it ends (a command ends after half a second), and go on for 30 seconds;
+- a filler sound ("hmm") leaves it open, and so does speech over the page's own (her echo garbles it) - only its
+  commands act then;
+- it has no timeout unless it's given one (`timeout`, after the `after` promise settles, as a question's);
+- it and a question are never open together - each closes the other - and it closes when listening stops (null).
+
+`voice.dictation(text)` gives it typed text. Each transcript has the dictated text (`dictation`, null if none), and the
+`dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 19% word
+error on people reading books - so show the text, and let the person fix it, where it matters.
 
 ## Conversations
 
@@ -329,9 +367,9 @@ Voice commands is developed using [javascript-build](https://github.com/craigaho
 make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 ```
 
-- **`make test`** - the unit tests (`test/`, in jsdom for the demo): the demo, the page API, the worker, listening,
-  matching, barge-in's echo removal, audio, the responses (and that the demo says every response and no others), and
-  the command compiler.
+- **`make test`** - the unit tests (`test/`, in jsdom for the demo): the demo, the page API, the worker, hearing,
+  listening, dictation, matching, barge-in's echo removal, audio, the responses (and that the demo says every response
+  and no others), and the command compiler.
 - **`node tools/validate.js <cases.json>`** - validates a match model: static checks, the text matcher, then the
   cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
   what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
@@ -353,7 +391,8 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 - `lib/voice.js` - the page API (`VoiceCommands`)
 - `lib/responses.js` - spoken responses, with styles (`Responses`)
 - `lib/worker.js` - the worker: PicoHear, and the microphone's audio
-- `lib/listener.js` - listening: voice detection, hearing, matching, and her echo
+- `lib/hearing.js` - hearing: PicoHear's network, and its decoders for commands and dictation
+- `lib/listener.js` - listening: voice detection, hearing, matching, dictation, and her echo
 - `lib/capture.js` - the microphone audio worklet
 - `lib/chooser.js` - matching, and her echo's removal
 - `lib/audio.js` - resampler and voice detector

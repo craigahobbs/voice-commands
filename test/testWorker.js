@@ -12,6 +12,7 @@ const files = {
     'https://test/words.bin': new Uint8Array(readFileSync(new URL('words.bin', MODEL)))
 };
 const urls = {
+    'picohearUrl': new URL('../node_modules/picohear/lib/index.js', import.meta.url).href,
     'modelUrl': 'https://test/picohear.safetensors',
     'wordsUrl': 'https://test/words.bin',
     'commandsUrl': new URL('../lib/commands.js', import.meta.url).href
@@ -40,7 +41,7 @@ function response(url, sized) {
 }
 
 
-test('the worker - loading, listening, the context, holding, saying, and stopping', async () => {
+test('the worker - loading, listening, the context, holding, saying, dictation, and stopping', async () => {
     const messages = [];
     const original = {'postMessage': globalThis.postMessage, 'fetch': globalThis.fetch};
     globalThis.postMessage = (message) => messages.push(message);
@@ -87,11 +88,13 @@ test('the worker - loading, listening, the context, holding, saying, and stoppin
         assert.equal(bytes, total);
         assert.deepEqual(commands[0], {'id': 'home', 'parent': null});
 
-        // The context, with and without a question; holding and saying
+        // The context, with and without a question; holding, saying, and dictation
         await send({'type': 'context', 'id': 'transfer', 'question': 'howMuch'});
         await send({'type': 'context', 'id': 'home'});
         await send({'type': 'hold', 'on': false});
         await send({'type': 'saying', 'text': null});
+        await send({'type': 'dictation', 'commands': ['help']});
+        await send({'type': 'dictation', 'commands': null});
         assert.deepEqual(take(), []);
 
         // Listening - 48 kHz audio blocks from the port, resampled; a new start closes the old port
