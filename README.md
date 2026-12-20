@@ -384,8 +384,8 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
   cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
   what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
 - **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see above).
-- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices. It
-  fails just under the target: 89.8% correct (90%).
+- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices: it
+  passes with 90% correct and at most 1% of the "none" cases acted (92% and none, about five minutes).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
