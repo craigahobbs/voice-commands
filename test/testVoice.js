@@ -15,6 +15,8 @@ class FakeWorker {
         this.options = options;
         this.messages = [];
         this.onmessage = null;
+        this.onerror = null;
+        this.terminated = false;
         browser.workers.push(this);
     }
 
@@ -22,9 +24,22 @@ class FakeWorker {
         this.messages.push(message);
     }
 
+    terminate() {
+        this.terminated = true;
+    }
+
     // A message from the worker
     send(data) {
         this.onmessage({data});
+    }
+
+    // The worker's module doesn't load - true if the event's default (logging it) is prevented
+    fail() {
+        let prevented = false;
+        this.onerror({'preventDefault': () => {
+            prevented = true;
+        }});
+        return prevented;
     }
 }
 
@@ -230,9 +245,35 @@ test('loading - once, with the context; the progress, and an error', async () =>
     await assert.rejects(loading, {'message': 'Could not load m (404)'});
     assert.deepEqual(events, [
         ['state', {'state': 'loading', 'message': 'Loading the speech model'}],
-        ['progress', {'type': 'progress', 'loaded': 10, 'total': 100}],
-        ['error', {'type': 'error', 'message': 'Could not load m (404)'}]
+        ['progress', {'type': 'progress', 'loaded': 10, 'total': 100}]
     ]);
+
+    // The failed worker is ended, and its later messages ignored - the next load tries again
+    assert.equal(worker.terminated, true);
+    assert.equal(voice.worker, null);
+    worker.send({'type': 'error', 'message': 'Could not load m (404)'});
+    voice.setContext('help');
+    assert.equal(events.length, 2);
+    const again = voice.load();
+    assert.notEqual(again, loading);
+    assert.equal(browser.workers.length, 2);
+    assert.deepEqual(browser.workers[1].messages[1], {'type': 'context', 'id': 'help', 'question': null});
+
+    // The worker's module doesn't load - an error event, not a message
+    assert.equal(browser.workers[1].fail(), true);
+    await assert.rejects(again, {'message': /^Could not start the voice commands' worker \(.*\/lib\/worker\.js\)$/});
+    assert.equal(browser.workers[1].terminated, true);
+    assert.equal(browser.workers[1].fail(), true);
+
+    // Loaded, a worker message error is an event
+    const loaded = voice.load();
+    browser.workers[2].send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    await loaded;
+    events.length = 0;
+    browser.workers[2].send({'type': 'error', 'message': 'oops'});
+    assert.equal(browser.workers[2].fail(), true);
+    assert.deepEqual(events, [['error', {'type': 'error', 'message': 'oops'}]]);
+    assert.equal(voice.load(), loaded);
 });
 
 
@@ -312,21 +353,78 @@ test('listening fails - an insecure page, no permission, or the model', async ()
     await voice.start();
     assert.deepEqual(events.at(-1), ['error', {'message': 'Permission denied'}]);
 
-    // The model doesn't load - the worker's error, then the start's
+    // The model doesn't load - one error, and the next start tries again
     events.length = 0;
-    const {stream} = microphone();
+    const {track, stream} = microphone();
     browser.getUserMedia = () => Promise.resolve(stream);
     const starting = voice.start();
     await flush();
     voice.worker.send({'type': 'error', 'message': 'Could not load words.bin (404)'});
+    voice.worker?.send({'type': 'error', 'message': 'Could not load words.bin (404)'});
     await starting;
     assert.deepEqual(events.map(([type, detail]) => [type, detail.message]), [
         ['state', 'Loading the speech model'],
-        ['error', 'Could not load words.bin (404)'],
         ['state', 'Off'],
         ['error', 'Could not load words.bin (404)']
     ]);
     assert.equal(voice.audio, null);
+    assert.equal(track.stopped, true);
+    await start(voice);
+    assert.equal(voice.listening, true);
+    assert.equal(browser.workers.length, 2);
+});
+
+
+test('started twice - one microphone; stopped while asking for it - none', async () => {
+    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const streams = [];
+    let granted = null;
+    browser.getUserMedia = () => new Promise((resolve) => {
+        const {track, stream} = microphone();
+        streams.push(track);
+        granted = () => resolve(stream);
+    });
+
+    // Twice while asking - the same start
+    const events = record(voice);
+    const starting = voice.start();
+    assert.equal(voice.start(), starting);
+    assert.equal(streams.length, 1);
+
+    // Stopped while asking - the microphone, once given, is let go
+    voice.stop();
+    granted();
+    await starting;
+    assert.deepEqual(streams.map((track) => track.stopped), [true]);
+    assert.equal(voice.listening, false);
+    assert.equal(browser.contexts.length, 0);
+    assert.deepEqual(events.map(([type, detail]) => [type, detail.state]), [['state', 'off']]);
+
+    // Stopped and started again while the first is loading - the first gives way
+    const first = voice.start();
+    granted();
+    await flush();
+    voice.stop();
+    const second = voice.start();
+    assert.notEqual(second, first);
+    granted();
+    await flush();
+    voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    await Promise.all([first, second]);
+    assert.equal(voice.listening, true);
+    assert.deepEqual(streams.map((track) => track.stopped), [true, true, false]);
+    assert.deepEqual(browser.contexts.map((context) => context.state), ['closed', 'running']);
+    await voice.start();
+    assert.equal(browser.contexts.length, 2);
+
+    // A failed start after it was stopped says nothing
+    voice.stop();
+    events.length = 0;
+    browser.getUserMedia = () => Promise.reject(new Error('Permission denied'));
+    const denied = voice.start();
+    voice.stop();
+    await denied;
+    assert.deepEqual(events.map(([type]) => type), ['state']);
 });
 
 
@@ -399,6 +497,12 @@ test('the worker\'s messages - transcripts act, and other messages are events', 
     voice.worker.send({'type': 'error', 'message': 'oops'});
     assert.deepEqual(events.map(([type]) => type), ['transcript', 'choice', 'transcript', 'level', 'speech', 'error']);
     assert.deepEqual(events[1][1], {'id': 'home', 'values': {}, 'source': 'voice', 'exact': true, 'text': 'go home', 'ms': 30});
+
+    // Heard as listening stopped - too late to act
+    voice.stop();
+    events.length = 0;
+    voice.worker.send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
+    assert.deepEqual(events, []);
 });
 
 
@@ -466,6 +570,16 @@ test('questions - answered, answered from a button, help, another command, and n
         await flush();
         mock.timers.tick(1000);
         assert.equal(await second, null);
+
+        // An answer heard as its question closed does nothing - and doesn't close the next question
+        events.length = 0;
+        const next = voice.ask('toWhom');
+        voice.act({'id': 'yes', 'values': {}, 'source': 'voice'});
+        assert.equal(voice.question.id, 'toWhom');
+        voice.closeQuestion(null);
+        assert.equal(await next, null);
+        voice.act({'id': 'no', 'values': {}, 'source': 'voice'});
+        assert.deepEqual(events.map(([type, detail]) => [type, detail.open]), [['question', true], ['question', false]]);
 
         // Stopping closes the question
         const stopped = voice.ask('yesNo');
@@ -607,6 +721,21 @@ test('speaking - barge-in, or the microphone held; a question waits until she is
         mock.timers.tick(1);
         assert.equal(await asked, null);
 
+        // A question asked as she speaks, said at once, waits for her to finish
+        const speaking = voice.speaking('Yes or no?', new Promise((resolve) => {
+            done = resolve;
+        }));
+        const meanwhile = voice.ask('yesNo', {'timeout': 1000});
+        await flush();
+        mock.timers.tick(5000);
+        assert.notEqual(voice.question, null);
+        done();
+        await flush();
+        mock.timers.tick(250);
+        await speaking;
+        mock.timers.tick(1000);
+        assert.equal(await meanwhile, null);
+
         // Her next words end the last's; without barge-in, the microphone is held
         messages.length = 0;
         voice.bargeIn = false;
@@ -618,6 +747,20 @@ test('speaking - barge-in, or the microphone held; a question waits until she is
         assert.deepEqual(messages, [
             {'type': 'hold', 'on': true}, {'type': 'hold', 'on': false}, {'type': 'hold', 'on': true}, {'type': 'hold', 'on': false}
         ]);
+
+        // Speaking as it loads - the worker is told
+        const late = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        let lateDone = null;
+        const lateSpeech = late.speaking('Hello there', new Promise((resolve) => {
+            lateDone = resolve;
+        }));
+        late.load();
+        assert.deepEqual(late.worker.messages.at(-1), {'type': 'saying', 'text': 'Hello there'});
+        lateDone();
+        await flush();
+        mock.timers.tick(250);
+        await lateSpeech;
+        assert.deepEqual(late.worker.messages.at(-1), {'type': 'saying', 'text': null});
     } finally {
         mock.timers.reset();
     }

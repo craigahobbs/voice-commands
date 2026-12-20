@@ -74,9 +74,12 @@ test('the worker - loading, listening, the context, holding, saying, dictation, 
         ]);
         assert(failed.filter((message) => message.type === 'progress').every((message) => message.total === 0));
 
-        // Loading - the progress, both files' sizes known, then the commands
+        // Loading - the progress, both files' sizes known, then the commands; held while it loads
         sized = () => true;
-        await send({'type': 'load', ...urls});
+        const loading = send({'type': 'load', ...urls});
+        const held = send({'type': 'hold', 'on': true});
+        await loading;
+        await held;
         const loaded = take();
         const progress = loaded.filter((message) => message.type === 'progress');
         const total = files[urls.modelUrl].length + files[urls.wordsUrl].length;
@@ -87,6 +90,14 @@ test('the worker - loading, listening, the context, holding, saying, dictation, 
         assert.equal(type, 'loaded');
         assert.equal(bytes, total);
         assert.deepEqual(commands[0], {'id': 'home', 'parent': null});
+
+        // Held while it loaded - the microphone's audio is ignored
+        const heldPort = {'close': () => null, 'onmessage': null};
+        await send({'type': 'start', 'port': heldPort, 'sampleRate': 16000});
+        for (let ix = 0; ix < 10; ix++) {
+            heldPort.onmessage({'data': new Float32Array(2048)});
+        }
+        assert.deepEqual(take(), []);
 
         // The context, with and without a question; holding, saying, and dictation
         await send({'type': 'context', 'id': 'transfer', 'question': 'howMuch'});
