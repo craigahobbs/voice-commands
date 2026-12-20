@@ -311,8 +311,9 @@ session's 6 are correct. Safari and Firefox are not tested.
   them.
 - **Test voices:** they are synthetic, and PicoHear trained on some of them. Real microphones, rooms, and accents need
   testing.
-- **Noise:** the voice detector is energy-based, so steady noise or a TV can start an utterance. Off-topic speech
-  rarely matches a command, but confirm consequential actions with a question.
+- **Noise:** the voice detector is energy-based. It ignores a room's rumble and hum (below 150 Hz), and a click doesn't
+  hold an utterance open, but a TV or other loud, changing sound can start an utterance or keep one from ending.
+  Off-topic speech rarely matches a command, but confirm consequential actions with a question.
 - **Barge-in depends on the device's echo cancellation**, which the tests can't measure - they simulate her echo.
   Headless Chrome's echo cancellation garbles speech that overlaps hers, so the browser test of barge-in turns it off
   (`?echoCancellation=off`, as with headphones). Try both on a real device.
