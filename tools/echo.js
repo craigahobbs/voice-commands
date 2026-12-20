@@ -1,7 +1,8 @@
 // Barge-in with echo - her voice (PicoVox), heard through the microphone at several levels, under answers that start
 // while she speaks, through the page's listening pipeline (lib/listener.js) and its rule for acting (lib/voice.js)
-// usage: node tools/echo.js [--voices=quick|all|Name,...] [--raise=10] [--json=results.json]
+// usage: node tools/echo.js [--voices=quick|all|Name,...] [--raise=10] [--noise=-75] [--json=results.json]
 //   --raise - how much louder (dB) speech must be while she speaks (the voice detector's sayingRaise)
+//   --noise - the room's noise (dBFS - white noise's RMS; -55 by default, and a quiet room is -75)
 //
 // - echo alone: each of her responses, and her spoken help (which names commands), heard back - any action is a false
 //   barge-in
@@ -98,9 +99,11 @@ if (worker !== null) {
     hearer.expect(compiled.expect);
     const chooser = new CommandChooser(compiled);
     let seed = 1;
+    const noiseDb = option('noise', null);
+    const noiseLevel = noiseDb === null ? 0.003 : Math.sqrt(3) * 10 ** (Number(noiseDb) / 20);
     const noise = (length) => Float32Array.from({length}, () => {
         seed = (seed * 1103515245 + 12345) % 2147483648;
-        return (seed / 2147483648 - 0.5) * 0.006;
+        return (seed / 2147483648 - 0.5) * 2 * noiseLevel;
     });
     const herSpeech = new Map();
     for (let ix = index; ix < runs.length; ix += count) {

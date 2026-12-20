@@ -65,8 +65,9 @@ loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/
   question's `help`: an open question's answers, then the page's commands, then the top-level ones.
 - **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
   acts.
-- **Spoken replies.** The demo says what it does, in the response styles on now (see below). The voice commands
-  ignore the microphone while it speaks, so it doesn't hear itself - keep replies short.
+- **Spoken replies.** The demo says what it does, in the response styles on now (see below). Its own words are taken
+  out of what's heard over it (see Talking over her) - keep replies short: a person waits for one to end, and what
+  they say over it is heard less well.
 - **Dictation** (`lib/hearing.js`). A page can also take free speech - a message, say (see Dictation below). The
   recognizer then hears the utterance a second time with its general language model alone, without the site's
   phrases: the network runs once, and its two decoders - one favoring the site's phrases, one not - each find words.
@@ -235,7 +236,8 @@ and the microphone stays on.
 The microphone hears her too, unless you wear headphones - echo cancellation takes out most of her voice, but not
 always all of it. So while she speaks:
 
-- speech must be 10 dB louder to count, so a quiet echo of her doesn't start an utterance or keep one going;
+- speech must be 10 dB louder to count - louder than the room's noise, and than the least level that counts in a
+  quiet room - so a quiet echo of her doesn't start an utterance or keep one going;
 - her words are taken out of what was heard over her speech - words in common with what she's saying, in runs of two
   or more, allowing for mishearing ("signed" heard as "sign");
 - only an exact command or answer in the rest acts: "Transfer 50 dollars to Mom. Yes. Shall I send it?" is "yes", and
@@ -248,15 +250,16 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
 | none (headphones) | 98%, 48% | 98% | 98% | - |
-| -30 dB | 98%, 48% | 98% | 98% | none acted |
-| -20 dB | 91%, 12% | 88% | 96% | none acted |
-| -10 dB | 70%, 0% | 86% | 97% | 2 acted |
+| -30 dB | 98%, 48% | 98% | 99% | none acted |
+| -20 dB | 91%, 21% | 88% | 97% | none acted |
+| -10 dB | 69%, 0% | 86% | 96% | 1 acted |
 | 0 dB (no echo cancellation) | 56%, 0% | 96% | 98% | 2 acted |
 
 Her echo acted only at -10 dB and louder: her greeting "I'm Demo Bank's voice assistant" was heard as "I'm done a
 bank's voice assistant", and "I'm done" is a goodbye. Her spoken help names commands ("you can check your balance"),
 and its echo never acted. The 10 dB raise matters: without it, answers at 60% were 71%
-correct at -30 dB, and 7% cut her off. The louder her echo, the less an answer over her is understood (two voices at
+correct at -30 dB, and 7% cut her off. In a quiet room (`--noise=-75`: the table's room is -55 dBFS), her echo at
+-30 dB doesn't act either, and answers at 60% are 97% correct, 43% cutting her off. The louder her echo, the less an answer over her is understood (two voices at
 once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
 with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
 the page speaks.
@@ -299,7 +302,7 @@ override some of them:
 - **Speech.** A style's `speech` options (PicoVox's `voice`, `style`, and `rate`) override the base's - the short
   style speaks a little faster.
 - **Checked.** A style may override only the base's keys, using only the base response's `{values}`, and a response
-  has at most 15 words (the page doesn't listen while it speaks). `checkResponses` reports the problems, and
+  has at most 15 words (about five seconds - `maxWords` changes it). `checkResponses` reports the problems, and
   `make test` checks that the demo says every response and no others.
 
 ```js
