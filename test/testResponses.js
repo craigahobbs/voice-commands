@@ -84,6 +84,15 @@ test('unknown keys and missing values throw', () => {
     const responses = new Responses(model);
     assert.throws(() => responses.text('nonesuch'), /Unknown response "nonesuch"/);
     assert.throws(() => responses.text('going'), /The response "going" needs the value "page"/);
+
+    // An object's own keys and values only - not its prototype's
+    assert.throws(() => responses.text('constructor'), /^Error: Unknown response "constructor"$/);
+    const greeting = new Responses({'responses': {'hi': 'Hi {constructor}.'}});
+    assert.throws(() => greeting.text('hi'), /^Error: The response "hi" needs the value "constructor"$/);
+    assert.equal(greeting.text('hi', {'constructor': 'Ann'}), 'Hi Ann.');
+    assert.deepEqual(checkResponses({'responses': {'hi': 'Hi!'}, 'styles': [
+        {'id': 'a', 'description': 'A', 'responses': {'toString': 'Hi'}}
+    ]}), ['style "a" overrides "toString", which isn\'t a base response']);
 });
 
 test('the check', () => {
@@ -98,6 +107,7 @@ test('the check', () => {
         '"d" has 4 words, more than 3: "one two three four"',
         '"speech" must be an object of speech options'
     ]);
+    assert.deepEqual(checkResponses({'responses': {'hi': ['Hi!', 'Hello!', 'Hi!']}}), ['"hi" has the text "Hi!" twice']);
     assert.deepEqual(checkResponses({'responses': {'hi': 'Hi!'}, 'styles': {}}), ['"styles" must be a list of styles']);
     assert.deepEqual(checkResponses({'responses': {'going': 'Going to {page}.', 'bad': 7}, 'styles': [
         {'id': 'a', 'description': 'A', 'responses': {'going': '{page} {where}', 'nonesuch': 'Hi', 'bad': 'Hi'}},
@@ -128,6 +138,11 @@ test('the check', () => {
     const leap = {'id': 'leap', 'description': 'Leap day', 'from': '02-29', 'to': '02-29', 'responses': {}};
     assert.deepEqual(checkResponses({'responses': {'hi': 'Hi!'}, 'styles': [leap]}), []);
     assert.throws(() => new Responses({'responses': {'hi': 5}}), /^Error: Invalid responses: "hi" must be a text or a list of texts$/);
+
+    // The most words - 15 by default
+    const long = {'responses': {'long': Array.from({'length': 16}, (unused, ix) => `word${ix}`).join(' ')}};
+    assert.throws(() => new Responses(long), /has 16 words, more than 15/);
+    assert.equal(new Responses(long, {'maxWords': 20}).text('long').split(' ').length, 16);
 });
 
 
