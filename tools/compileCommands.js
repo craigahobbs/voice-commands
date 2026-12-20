@@ -12,8 +12,8 @@
 //   <name>      a named word group, from the tree's "words" - "<show> my balance"
 //   ...         a gap of up to three words ("... help ..."); a phrase with gaps matches only if no phrase matches
 //               exactly, and its expected phrases are its parts
-//   {name:a-b}  a number slot from a to b (default 0-1000) - "bet {amount:1-500}", "${amount}"; the match has the
-//               value ({amount: 50})
+//   {name:a-b}  a number slot from a to b - "bet {amount:1-500}", "${amount:1-500}"; the match has the value
+//               ({amount: 50})
 //   {list}      a list slot - one of the list's values, a word of its own - "transfer to {payee}"; the match has the
 //               value ({payee: "Mom"})
 //   {list=V}    a fixed value - no words, but the match has the list's value V: "save <amount> {payee=Savings}"
@@ -21,10 +21,15 @@
 // A number is written in digits ("show the last 25 transactions") - as PicoHear writes it, and as the transcript's
 // number words are read ("twenty five" is 25).
 //
-// The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
+// The tree: {site, words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
 // [pattern], commands: [{id, description, help, examples: [pattern], phrases: [pattern], commands: [...]}], questions:
-// [{id, description, help, answers: [{id, description, examples, phrases}]}]}. Prefixes and suffixes are optional around
-// every command phrase ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
+// [{id, description, help, answers: [{id, description, examples, phrases}]}]} - only commands is required, and a key
+// that isn't one of these is an error (TREE, below). Prefixes and suffixes are optional around every command phrase
+// ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
+//
+// A phrase is one command's among the commands active together (lib/chooser.js's setContext) - the top-level commands,
+// and a page's (its command's children) with the pages' above it. Pages apart can say the same words ("next"), as can
+// two questions' answers; an answer and a command can't (a question can be asked anywhere).
 // A command's or question's help is what spoken help says of it, after "you can" ("check your balance", "say yes or
 // no" - lib/chooser.js's spokenHelp); those without it aren't mentioned. A command with child commands and no examples
 // or phrases is a page that isn't said - a context for its children (a page reached from another, without that page's
@@ -47,7 +52,7 @@ setPronouncer(await loadG2p(g2pModel));
 // The longest gap, in words
 const GAP_WORDS = 3;
 
-// A number slot in a word - {name} or {name:min-max}
+// A slot in a word - a list slot ({name}) or a number slot ({name:min-max})
 const SLOT = /\{(\w+)(?::(\d+)-(\d+))?\}/g;
 
 // A fixed list value - {list=value}
@@ -226,7 +231,7 @@ function listIndex(slots, word) {
 
 // The index of a number slot ("{name:min-max}") in the slot list, added if new
 function slotIndex(slots, text) {
-    const [, name, min = '0', max = '1000'] = text.match(new RegExp(SLOT.source));
+    const [, name, min, max] = text.match(new RegExp(SLOT.source));
     if (Number(min) > Number(max) || Number(max) > MAX_SLOT) {
         throw new Error(`Bad slot range "${text}" (the most is ${MAX_SLOT})`);
     }
@@ -273,7 +278,7 @@ function expectedPhrases(patterns, words, lists) {
         } else if (slot[1] in listValues) {
             values = listValues[slot[1]];
         } else {
-            const [low, high] = [Number(slot[2] ?? 0), Number(slot[3] ?? 1000)];
+            const [low, high] = [Number(slot[2]), Number(slot[3])];
             values = (first ? ALL_NUMBERS : SAMPLE_NUMBERS).filter((number) => number >= low && number <= high).map(String);
         }
         for (const [ix, value] of values.entries()) {
@@ -289,20 +294,118 @@ function expectedPhrases(patterns, words, lists) {
 }
 
 
+// The command tree's schema. A type is "string", "id" (a string, not empty), {list: type}, {map: type} (an object's
+// values), {listOrMap: type}, or an object's: {name, keys: {key: type}, required: [key]}.
+const PATTERNS = {'list': 'string'};
+const COMMAND = {
+    'name': 'command',
+    'keys': {'id': 'id', 'description': 'string', 'help': 'string', 'examples': PATTERNS, 'phrases': PATTERNS},
+    'required': ['id']
+};
+COMMAND.keys.commands = {'list': COMMAND};
+const ANSWER = {
+    'name': 'answer', 'keys': {'id': 'id', 'description': 'string', 'examples': PATTERNS, 'phrases': PATTERNS}, 'required': ['id']
+};
+const QUESTION = {
+    'name': 'question',
+    'keys': {'id': 'id', 'description': 'string', 'help': 'string', 'answers': {'list': ANSWER}},
+    'required': ['id', 'answers']
+};
+const TREE = {
+    'name': 'command tree',
+    'keys': {
+        'site': 'string', 'words': {'map': 'string'}, 'lists': {'map': {'listOrMap': 'string'}}, 'prefixes': PATTERNS,
+        'suffixes': PATTERNS, 'commands': {'list': COMMAND}, 'questions': {'list': QUESTION}
+    },
+    'required': ['commands']
+};
+
+
+// What a JSON value is - "a string", "a list", "an object", "null"
+function valueKind(value) {
+    if (value === null) {
+        return 'null';
+    }
+    const kind = Array.isArray(value) ? 'list' : typeof value;
+    return `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+}
+
+
+// Check a value against a schema type - where says where it is: 'The command tree', or 'Command "balance"' and the
+// path within it ("phrases[0]")
+function checkType(value, type, where, path = '') {
+    const at = path === '' ? where : `${where}: ${path}`;
+    const kind = valueKind(value);
+    const fail = (expected) => {
+        throw new Error(`${at} is ${kind}, not ${expected}`);
+    };
+    if (typeof type === 'string') {
+        if (kind !== 'a string') {
+            fail('a string');
+        }
+        if (type === 'id' && value === '') {
+            throw new Error(`${at} is empty - an ID is a string, not empty`);
+        }
+    } else if ('list' in type || ('listOrMap' in type && kind === 'a list')) {
+        if (kind !== 'a list') {
+            fail('a list');
+        }
+        for (const [ix, item] of value.entries()) {
+            checkType(item, type.list ?? type.listOrMap, where, `${path}[${ix}]`);
+        }
+    } else if ('map' in type || 'listOrMap' in type) {
+        if (kind !== 'an object') {
+            fail(type.map === undefined ? 'a list or an object' : 'an object');
+        }
+        for (const [key, item] of Object.entries(value)) {
+            checkType(item, type.map ?? type.listOrMap, where, `${path}.${key}`.replace(/^\./, ''));
+        }
+    } else {
+        // An object - a command's or question's errors are where it is by its ID
+        const article = /^[aeiou]/.test(type.name) ? 'an' : 'a';
+        if (kind !== 'an object') {
+            fail(`${article} ${type.name}`);
+        }
+        const named = typeof value.id === 'string' && value.id !== '';
+        const place = named ? `${type.name[0].toUpperCase()}${type.name.slice(1)} "${value.id}"` : at;
+        for (const key of Object.keys(value)) {
+            if (!(key in type.keys)) {
+                const keys = Object.keys(type.keys);
+                const known = `${keys.slice(0, -1).join(', ')}, and ${keys.at(-1)}`;
+                throw new Error(`${place} has the unknown key "${key}" - ${article} ${type.name} has ${known}`);
+            }
+        }
+        for (const key of type.required) {
+            if (!(key in value)) {
+                throw new Error(`${place} has no "${key}"`);
+            }
+        }
+        for (const [key, item] of Object.entries(value)) {
+            checkType(item, type.keys[key], named ? place : where, named ? key : `${path}.${key}`.replace(/^\./, ''));
+        }
+    }
+}
+
+
 // Compile a command tree
 export function compileCommands(tree) {
-    if (!Array.isArray(tree?.commands)) {
-        throw new Error('The command tree has no "commands" list');
-    }
+    checkType(tree, TREE, 'The command tree');
     const words = tree.words ?? {};
+    const lists = Object.entries(tree.lists ?? {}).map(([name, values]) => {
+        const entries = Array.isArray(values) ? values.map((value) => [value, value]) : Object.entries(values);
+        for (const [value, pattern] of entries) {
+            if (/[{}]/.test(pattern) || /\s|[{}]/.test(value)) {
+                throw new Error(`The list "${name}"'s value "${value}" ("${pattern}") - a value is a word, its pattern words, not slots`);
+            }
+        }
+        return {name, 'values': entries.map(([value]) => value), 'patterns': entries.map(([, pattern]) => pattern)};
+    });
+
     const commands = [];
     const help = {};
-    const questionIds = new Set((tree.questions ?? []).map((question) => question.id));
+    const questionIds = new Set(tree.questions?.map((question) => question.id));
     const addCommands = (nodes, parent, answer = false) => {
         for (const node of nodes) {
-            if (typeof node?.id !== 'string' || node.id === '') {
-                throw new Error(`A command has no ID: ${JSON.stringify(node)}`);
-            }
             if (commands.some((command) => command.id === node.id) || questionIds.has(node.id)) {
                 throw new Error(`Duplicate command or question ID "${node.id}"`);
             }
@@ -322,14 +425,11 @@ export function compileCommands(tree) {
     // Questions - each question's answers are commands under it, active while the page asks it (voice.ask)
     const asked = new Set();
     for (const question of tree.questions ?? []) {
-        if (typeof question?.id !== 'string' || question.id === '') {
-            throw new Error(`A question has no ID: ${JSON.stringify(question)}`);
-        }
         if (asked.has(question.id)) {
             throw new Error(`Duplicate command or question ID "${question.id}"`);
         }
         asked.add(question.id);
-        if ((question.answers ?? []).length === 0) {
+        if (question.answers.length === 0) {
             throw new Error(`Question "${question.id}" has no answers`);
         }
         if (question.help !== undefined) {
@@ -338,7 +438,35 @@ export function compileCommands(tree) {
         addCommands(question.answers, question.id, true);
     }
 
-    // Each command's phrases (without gaps), with the optional prefixes and suffixes - a phrase is one command's
+    // A slot is a list's, or a number slot with its range - not a misspelled list name, a number from anything
+    const allPatterns = [...(tree.prefixes ?? []), ...(tree.suffixes ?? []), ...commands.flatMap((command) => command.patterns)];
+    for (const pattern of [...Object.values(words), ...allPatterns]) {
+        for (const [slot, name, range] of pattern.matchAll(/\{(\w+)(:\d+-\d+)?\}/g)) {
+            if (range === undefined && !lists.some((list) => list.name === name)) {
+                throw new Error(`The slot "${slot}" in "${pattern}" isn't a list's - a number slot has a range: {${name}:min-max}`);
+            }
+        }
+    }
+
+    // Whether two commands are ever active together - two answers, of the same question; an answer and a command, always
+    // (a question can be asked anywhere); two commands, when one's parent is the other's or above it (or either's is null)
+    const byId = new Map(commands.map((command) => [command.id, command]));
+    const above = (id) => {
+        const ids = new Set([null]);
+        for (let ancestor = id; ancestor !== null; ancestor = byId.get(ancestor).parent) {
+            ids.add(ancestor);
+        }
+        return ids;
+    };
+    const together = (one, two) => {
+        if (one.answer || two.answer) {
+            return !one.answer || !two.answer || one.parent === two.parent;
+        }
+        return above(one.parent).has(two.parent) || above(two.parent).has(one.parent);
+    };
+
+    // Each command's phrases (without gaps), with the optional prefixes and suffixes - a phrase is one command's of those
+    // active together
     const withoutGaps = (patterns) => patterns.flatMap((pattern) => expandPhrase(pattern, words))
         .filter((phrase) => !phrase.split(' ').includes('...'));
     const prefixes = ['', ...withoutGaps(tree.prefixes ?? [])];
@@ -360,28 +488,19 @@ export function compileCommands(tree) {
                 for (const suffix of command.answer ? [''] : suffixes) {
                     const text = `${prefix} ${phrase} ${suffix}`.trim();
                     const key = text.includes('{') ? text.toLowerCase() : normalizeText(text);
-                    const owner = owners.get(key);
-                    if (owner !== undefined && owner !== command.id) {
+                    const keyOwners = owners.get(key) ?? new Set();
+                    const owner = [...keyOwners].find((id) => id !== command.id && together(byId.get(id), command));
+                    if (owner !== undefined) {
                         throw new Error(`Phrase "${text}" is in commands "${owner}" and "${command.id}"`);
                     }
-                    owners.set(key, command.id);
+                    owners.set(key, keyOwners.add(command.id));
                 }
             }
         }
     }
-    const lists = Object.entries(tree.lists ?? {}).map(([name, values]) => {
-        const entries = Array.isArray(values) ? values.map((value) => [value, value]) : Object.entries(values);
-        for (const [value, pattern] of entries) {
-            if (/[{}]/.test(pattern) || /\s|[{}]/.test(value)) {
-                throw new Error(`The list "${name}"'s value "${value}" ("${pattern}") - a value is a word, its pattern words, not slots`);
-            }
-        }
-        return {name, 'values': entries.map(([value]) => value), 'patterns': entries.map(([, pattern]) => pattern)};
-    });
     const slots = {'list': [], lists, words, 'groups': 0};
 
     // The expected phrases - the commands', the prefixes and suffixes, and the filler sounds - as PicoHear's phrase model
-    const allPatterns = [...(tree.prefixes ?? []), ...(tree.suffixes ?? []), ...commands.flatMap((command) => command.patterns)];
     const labeled = [...expectedPhrases(allPatterns, words, lists), ...FILLERS].map(label);
     const expect = phraseModel([...new Map(labeled.map((phrase) => [phrase.text, phrase])).values()]);
 
@@ -438,13 +557,14 @@ export function compileCommands(tree) {
         expect
     };
 
-    // A command's phrase that another's slots match too ("pay mom" and "pay {payee}") - neither would act
+    // A command's phrase that another's slots match too ("pay mom" and "pay {payee}"), active together - neither would act
     const chooser = new CommandChooser(compiled);
     const slotted = compiled.commands.flatMap((command, ix) => (command.slots ? [ix] : []));
-    for (const [text, owner] of owners) {
+    for (const [text, keyOwners] of owners) {
         for (const ix of text.includes('{') ? [] : slotted) {
             const {id} = compiled.commands[ix];
-            if (id !== owner && chooser.patterns[ix].exact.test(`${text} `) && chooser.slotValues(ix, text, 'exact') !== null) {
+            const owner = [...keyOwners].find((ownerId) => ownerId !== id && together(byId.get(ownerId), byId.get(id)));
+            if (owner !== undefined && chooser.patterns[ix].exact.test(`${text} `) && chooser.slotValues(ix, text, 'exact') !== null) {
                 throw new Error(`Phrase "${text}" is in command "${owner}", and command "${id}" matches it`);
             }
         }

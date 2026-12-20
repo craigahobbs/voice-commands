@@ -123,8 +123,8 @@ test('a command tree - the expected phrases, and how their words follow each oth
     assert.ok(pairs.get('balance thanks') > 0);
     assert.ok(pairs.get('please yes') === undefined);
 
-    // Without prefixes or suffixes - and a number slot without a range (0 to 1000)
-    const plain = compileCommands({'commands': [{'id': 'hi', 'phrases': ['hello there']}, {'id': 'bet', 'phrases': ['bet {n}']}]});
+    // Without prefixes or suffixes - and a number slot to 1000
+    const plain = compileCommands({'commands': [{'id': 'hi', 'phrases': ['hello there']}, {'id': 'bet', 'phrases': ['bet {n:0-1000}']}]});
     assert.deepEqual(plain.commands[0], {'id': 'hi', 'parent': null, 'examples': ['hello there'], 'exact': '^(?:hello there )$'});
     assert.deepEqual(plain.help, {});
     assert.deepEqual(plain.lists, []);
@@ -166,7 +166,7 @@ test('a command tree\'s errors', () => {
         [commands({'id': 'a', 'commands': [{'id': 'b'}]}), 'Command "b" has no examples or phrases'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'a', 'answers': [{'id': 'b', 'phrases': ['y']}]}]},
             'Duplicate command or question ID "a"'],
-        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q'}]}, 'Question "q" has no answers'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q', 'answers': []}]}, 'Question "q" has no answers'],
         [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['{payee=Mom}']})}, 'Command "a" has a phrase with no words'],
         [commands({'id': 'a', 'phrases': ['Hi']}, {'id': 'b', 'phrases': ['hi']}), 'Phrase "hi" is in commands "a" and "b"'],
         [{'prefixes': ['please'], ...commands({'id': 'a', 'phrases': ['please go']}, {'id': 'b', 'phrases': ['go']})},
@@ -178,13 +178,41 @@ test('a command tree\'s errors', () => {
         [commands({'id': 'a', 'phrases': ['bet {n:5-1}']}), 'Bad slot range "{n:5-1}" (the most is 1000000)'],
         [commands({'id': 'a', 'phrases': ['bet {n:0-2000000}']}), 'Bad slot range "{n:0-2000000}" (the most is 1000000)'],
 
-        // The tree's shape - commands, each with an ID, and no ID twice (an answer's and its question's, too)
-        [{}, 'The command tree has no "commands" list'],
-        [null, 'The command tree has no "commands" list'],
-        [commands({'phrases': ['x']}), 'A command has no ID: {"phrases":["x"]}'],
-        [commands({'id': '', 'phrases': ['x']}), 'A command has no ID: {"id":"","phrases":["x"]}'],
+        // A slot that's neither a list's nor a number's - a number slot has its range (a misspelled list name isn't one)
+        [commands({'id': 'a', 'phrases': ['bet {n}']}),
+            'The slot "{n}" in "bet {n}" isn\'t a list\'s - a number slot has a range: {n:min-max}'],
+        [{'lists': {'payee': ['Mom']}, 'words': {'who': '{payees}'}, ...commands({'id': 'a', 'phrases': ['pay <who>']})},
+            'The slot "{payees}" in "{payees}" isn\'t a list\'s - a number slot has a range: {payees:min-max}'],
+
+        // The tree's shape (its schema) - its keys and their values' types, where they are: a command's or question's by
+        // its ID; and no ID twice (an answer's and its question's, too)
+        [{}, 'The command tree has no "commands"'],
+        [null, 'The command tree is null, not a command tree'],
+        [[], 'The command tree is a list, not a command tree'],
+        [{...commands(), 'version': 2}, 'The command tree has the unknown key "version" - a command tree has site, words, ' +
+            'lists, prefixes, suffixes, commands, and questions'],
+        [{'commands': {}}, 'The command tree: commands is an object, not a list'],
+        [{'commands': ['balance']}, 'The command tree: commands[0] is a string, not a command'],
+        [commands({'phrases': ['x']}), 'The command tree: commands[0] has no "id"'],
+        [commands({'id': '', 'phrases': ['x']}), 'The command tree: commands[0].id is empty - an ID is a string, not empty'],
+        [commands({'id': 7, 'phrases': ['x']}), 'The command tree: commands[0].id is a number, not a string'],
+        [commands({'id': 'a', 'phrase': ['x']}), 'Command "a" has the unknown key "phrase" - a command has id, description, help, ' +
+            'examples, phrases, and commands'],
+        [commands({'id': 'a', 'phrases': ['x', 5]}), 'Command "a": phrases[1] is a number, not a string'],
+        [commands({'id': 'a', 'commands': [{'id': 'b', 'phrases': 'x'}]}), 'Command "b": phrases is a string, not a list'],
+        [commands({'id': 'a', 'commands': [{'phrases': ['x']}]}), 'Command "a": commands[0] has no "id"'],
+        [{'words': ['x'], ...commands()}, 'The command tree: words is a list, not an object'],
+        [{'words': {'w': 1}, ...commands()}, 'The command tree: words.w is a number, not a string'],
+        [{'lists': {'payee': 'Mom'}, ...commands()}, 'The command tree: lists.payee is a string, not a list or an object'],
+        [{'lists': {'payee': ['Mom', true]}, ...commands()}, 'The command tree: lists.payee[1] is a boolean, not a string'],
+        [{'lists': {'payee': {'Mom': null}}, ...commands()}, 'The command tree: lists.payee.Mom is null, not a string'],
+        [{'site': {}, ...commands()}, 'The command tree: site is an object, not a string'],
+        [{...commands(), 'questions': [{'id': 'q'}]}, 'Question "q" has no "answers"'],
+        [{...commands(), 'questions': [{'id': 'q', 'answers': [{'phrases': ['y']}]}]}, 'Question "q": answers[0] has no "id"'],
+        [{...commands(), 'questions': [{'id': 'q', 'answers': [{'id': 'b', 'help': 'say b', 'phrases': ['y']}]}]},
+            'Answer "b" has the unknown key "help" - an answer has id, description, examples, and phrases'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'answers': [{'id': 'b', 'phrases': ['y']}]}]},
-            'A question has no ID: {"answers":[{"id":"b","phrases":["y"]}]}'],
+            'The command tree: questions[0] has no "id"'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q', 'answers': [{'id': 'q', 'phrases': ['y']}]}]},
             'Duplicate command or question ID "q"'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [
@@ -232,6 +260,57 @@ test('a command tree\'s errors', () => {
     // A number out of the slot's range isn't its
     const bets = compileCommands(commands({'id': 'a', 'phrases': ['bet 600']}, {'id': 'b', 'phrases': ['bet {amount:1-500}']}));
     assert.deepEqual(new CommandChooser(bets).matchText('bet 600'), {'id': 'a', 'exact': true, 'values': {}});
+});
+
+
+test('a phrase is one command\'s of those active together - pages apart, and two questions\' answers, can share it', () => {
+    const page = (id, ...nodes) => ({id, 'commands': nodes});
+    const tree = {
+        'lists': {'payee': ['Mom', 'Dad']},
+        'commands': [
+            {'id': 'help', 'phrases': ['help']},
+            page('inbox', {'id': 'nextMessage', 'phrases': ['next']}, {'id': 'payMom', 'phrases': ['pay mom']}),
+            page(
+                'photos', {'id': 'nextPhoto', 'phrases': ['next']}, {'id': 'pay', 'phrases': ['pay {payee}']},
+                page('album', {'id': 'nextAlbum', 'phrases': ['next album']})
+            )
+        ],
+        'questions': [
+            {'id': 'yesNo', 'answers': [{'id': 'yes', 'phrases': ['yes']}, {'id': 'no', 'phrases': ['no']}]},
+            {'id': 'keep', 'answers': [{'id': 'keepIt', 'phrases': ['yes']}, {'id': 'dropIt', 'phrases': ['no']}]}
+        ]
+    };
+    const compiled = compileCommands(tree);
+    const chooser = new CommandChooser(compiled);
+    for (const [context, question, text, id] of [
+        ['inbox', null, 'next', 'nextMessage'], ['photos', null, 'next', 'nextPhoto'], ['album', null, 'next', 'nextPhoto'],
+        ['inbox', null, 'pay mom', 'payMom'], ['photos', null, 'pay mom', 'pay'],
+        [null, 'yesNo', 'yes', 'yes'], [null, 'keep', 'yes', 'keepIt']
+    ]) {
+        chooser.setContext(context, question);
+        assert.equal(chooser.matchText(text)?.id, id, `${context} ${question} ${text}`);
+    }
+    assert.equal(compiled.phrases, 7);
+
+    // A page under a page that isn't said, apart from the others
+    const more = page('more', page('evenMore', {'id': 'nextMore', 'phrases': ['next']}));
+    assert.equal(compileCommands({...tree, 'commands': [...tree.commands, more]}).phrases, 7);
+
+    // Active together - a page's and a page's under it, a page's and a top-level command, an answer and a command
+    const errors = [
+        [{...tree, 'commands': [
+            page('photos', {'id': 'nextPhoto', 'phrases': ['next']}, page('album', {'id': 'nextAlbum', 'phrases': ['next']}))
+        ]},
+            'Phrase "next" is in commands "nextPhoto" and "nextAlbum"'],
+        [{...tree, 'commands': [{'id': 'nextAlbum', 'phrases': ['next']}, page('photos', {'id': 'nextPhoto', 'phrases': ['next']})]},
+            'Phrase "next" is in commands "nextAlbum" and "nextPhoto"'],
+        [{...tree, 'commands': [page('photos', {'id': 'noPhoto', 'phrases': ['no']})]}, 'Phrase "no" is in commands "noPhoto" and "no"'],
+        [{...tree, 'commands': [page('photos', {'id': 'payMom', 'phrases': ['pay mom']}, {'id': 'pay', 'phrases': ['pay {payee}']})]},
+            'Phrase "pay mom" is in command "payMom", and command "pay" matches it']
+    ];
+    for (const [errorTree, message] of errors) {
+        assert.throws(() => compileCommands(errorTree), {message});
+    }
 });
 
 

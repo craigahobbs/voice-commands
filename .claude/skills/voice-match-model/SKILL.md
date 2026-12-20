@@ -49,8 +49,10 @@ So:
 - **Everyday sentences can match.** A gap matches inside them ("... help ..." fires on "can you help me carry the
   groceries"), and a short command phrase can be a whole everyday remark ("okay", "what"). Test with such none
   cases.
-- **One owner for each phrase, across the whole tree.** A phrase can't belong to two commands, even a child command
-  and a top-level one. If "show my spending" is the withdrawals filter, it does nothing on the home page.
+- **One owner for each phrase, among the commands active together.** A phrase can't belong to two commands that are
+  active at once - a page's command and a top-level one, a page's and one on a page under it, or an answer and any
+  command. Pages apart can share one ("next" on two lists), and so can two questions' answers. If "show my spending"
+  is the withdrawals filter, it does nothing on the home page.
 
 
 ## Pattern syntax
@@ -61,7 +63,7 @@ So:
 | `(a \| b)` | a choice | `(sign \| log) in` |
 | `<name>` | a word group from `words` | `<show> my balance` |
 | `...` | a gap of up to 3 words | `... help ...` |
-| `{name:a-b}` | a number slot, a to b (default 0-1000); `${name:a-b}` for "$50" | `bet {amount:1-500}` |
+| `{name:a-b}` | a number slot, a to b (the range is required); `${name:a-b}` for "$50" | `bet {amount:1-500}` |
 | `{list}` | a list slot - one of the list's values, a word of its own | `transfer to {payee}` |
 | `{list=V}` | a fixed value - no words, but the choice has the value | `save <amount> {payee=Savings}` |
 

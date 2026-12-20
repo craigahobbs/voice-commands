@@ -104,9 +104,13 @@ patterns.
 | `(a \| b)` | a choice |
 | `<name>` | a word group from `words` |
 | `...` | a gap of up to 3 words |
-| `{name:a-b}` | a number from a to b; `${name:a-b}` for "$50" |
+| `{name:a-b}` | a number from a to b (its range is required); `${name:a-b}` for "$50" |
 | `{list}` | one of a list's values (`"lists": {"payee": {"Mom": "[my] (mom \| mum)"}}`) |
 | `{list=V}` | a fixed value, without words: `save <amount> {payee=Savings}` has payee "Savings" |
+
+The compiler checks the tree's shape - each key and its value's type - and says where a mistake is: `Command
+"balance" has the unknown key "phrase"`. A phrase is one command's among the commands active together (a page's and the
+top-level ones, say), so pages apart can share one ("next"), as can two questions' answers.
 
 **Help.** A command's `help` is what spoken help says of it, after "you can" - "check your balance". Give it to the
 commands worth mentioning; the others (thanks, a greeting) aren't. A command with the ID `help` is the site's help.
