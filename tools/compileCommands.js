@@ -501,18 +501,21 @@ export function compileCommands(tree) {
     const slots = {'list': [], lists, words, 'groups': 0};
 
     // The expected phrases - the commands', the prefixes and suffixes, and the filler sounds - as PicoHear's phrase model
-    const labeled = [...expectedPhrases(allPatterns, words, lists), ...FILLERS].map(label);
+    const labels = new Map();
+    const labelOf = (phrase) => labels.get(phrase) ?? labels.set(phrase, label(phrase)).get(phrase);
+    const labeled = [...expectedPhrases(allPatterns, words, lists), ...FILLERS].map(labelOf);
     const expect = phraseModel([...new Map(labeled.map((phrase) => [phrase.text, phrase])).values()]);
 
     // ... with the phrases joined: after a prefix, a command phrase (each first word as often as command phrases start
     // with it); after a command phrase, a suffix (SUFFIX_RATE as often as the phrase ends) - "can you transfer ...",
     // "help please". Answers take neither.
-    const texts = (affixes) => [...new Set(expectedPhrases(affixes, words, lists).map((phrase) => label(phrase).text))];
+    const texts = (affixes) => [...new Set(expectedPhrases(affixes, words, lists).map((phrase) => labelOf(phrase).text))];
     const commandTexts = texts(commands.filter((command) => !command.answer).flatMap((command) => command.patterns));
     const counts = new Map(expect.pairs.map(([word, next, count]) => [`${word} ${next}`, count]));
     const join = (before, after, rate) => {
+        const firsts = wordCounts(after, 0);
         for (const [last, ends] of wordCounts(before, -1)) {
-            for (const [first, starts] of wordCounts(after, 0)) {
+            for (const [first, starts] of firsts) {
                 const key = `${last} ${first}`;
                 counts.set(key, (counts.get(key) ?? 0) + ends * rate * starts / after.length);
             }
