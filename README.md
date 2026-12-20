@@ -287,7 +287,7 @@ the page speaks.
 
 **"Stop" over her.** Her own words are taken out of what's heard over her - so "stop" said over help that says "you can
 say stop" would be nothing. The `stopCommands` option lists the commands that stop her: said over her, they act on an
-exact match of all that was heard, even when she says their words. Her own echo can act, too, so list only commands
+exact match of all that was heard - on any page, a page without them too - even when she says their words. Her own echo can act, too, so list only commands
 that do no harm when they act - stopping her.
 
 ## The demo's voice button

@@ -62,7 +62,7 @@ test('while the page speaks, its words are taken out, and only an exact match of
     assert.equal(listen(['start', 'end'], 'shall i send it', options).messages[1].acted, false);
 });
 
-test('a stop command acts on all that was heard over the page\'s speech, even when the page says its words', () => {
+test('a stop command acts on all that was heard over the page\'s speech, on any page, even when the page says its words', () => {
     const options = {'said': 'You can say cancel it.', 'context': 'transfer'};
     const transcript = (text, stopCommands) => listen(['start', 'end'], text, {...options, stopCommands}).messages[1];
     const plain = transcript('cancel it');
@@ -77,6 +77,14 @@ test('a stop command acts on all that was heard over the page\'s speech, even wh
 
     // Another command doesn't
     assert.equal(transcript('cancel it', ['stopListening']).acted, false);
+
+    // On any page - and when none of her words were taken out
+    const [, anywhere] = listen(['start', 'end'], 'cancel it', {'said': 'Hello there.', 'stopCommands': ['cancelTransfer']}).messages;
+    assert.deepEqual([anywhere.echo, anywhere.match?.id, anywhere.acted], [null, 'cancelTransfer', true]);
+
+    // Not over her speech, it's a command as any other (not on this page)
+    const [, quiet] = listen(['start', 'end'], 'cancel it', {'stopCommands': ['cancelTransfer']}).messages;
+    assert.deepEqual([quiet.match, quiet.acted], [null, false]);
 });
 
 
