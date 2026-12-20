@@ -55,6 +55,11 @@ test('phrase patterns - optional words, choices, word groups, and gaps', () => {
     assert.throws(() => expandPhrase('[a)'), /^Error: Expected "]" in phrase "\[a\)"$/);
     assert.throws(() => expandPhrase('a ] b'), /^Error: Unexpected "]" in phrase "a ] b"$/);
     assert.throws(() => expandPhrase('<loop>', {'loop': 'x <loop>'}), /^Error: Word groups nest too deeply in "x <loop>"$/);
+
+    // A choice without parentheses - the whole pattern's
+    assert.deepEqual(expandPhrase('show [me] | let me see'), ['show me', 'show', 'let me see']);
+    assert.deepEqual(expandPhrase('<show> it', {'show': 'show | view'}), ['show it', 'view it']);
+    assert.throws(() => expandPhrase('a | b )'), /^Error: Unexpected "\)" in phrase "a \| b \)"$/);
 });
 
 
@@ -156,7 +161,7 @@ test('a command tree - a page that isn\'t said, a context for its child commands
 test('a command tree\'s errors', () => {
     const commands = (...nodes) => ({'commands': nodes});
     const errors = [
-        [commands({'id': 'a', 'phrases': ['x']}, {'id': 'a', 'phrases': ['y']}), 'Duplicate command ID "a"'],
+        [commands({'id': 'a', 'phrases': ['x']}, {'id': 'a', 'phrases': ['y']}), 'Duplicate command or question ID "a"'],
         [commands({'id': 'a'}), 'Command "a" has no examples or phrases'],
         [commands({'id': 'a', 'commands': [{'id': 'b'}]}), 'Command "b" has no examples or phrases'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'a', 'answers': [{'id': 'b', 'phrases': ['y']}]}]},
@@ -171,11 +176,62 @@ test('a command tree\'s errors', () => {
         [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['to {payee}s']})},
             'The list slot "{payee}" must be a word of its own, not "{payee}s"'],
         [commands({'id': 'a', 'phrases': ['bet {n:5-1}']}), 'Bad slot range "{n:5-1}" (the most is 1000000)'],
-        [commands({'id': 'a', 'phrases': ['bet {n:0-2000000}']}), 'Bad slot range "{n:0-2000000}" (the most is 1000000)']
+        [commands({'id': 'a', 'phrases': ['bet {n:0-2000000}']}), 'Bad slot range "{n:0-2000000}" (the most is 1000000)'],
+
+        // The tree's shape - commands, each with an ID, and no ID twice (an answer's and its question's, too)
+        [{}, 'The command tree has no "commands" list'],
+        [null, 'The command tree has no "commands" list'],
+        [commands({'phrases': ['x']}), 'A command has no ID: {"phrases":["x"]}'],
+        [commands({'id': '', 'phrases': ['x']}), 'A command has no ID: {"id":"","phrases":["x"]}'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'answers': [{'id': 'b', 'phrases': ['y']}]}]},
+            'A question has no ID: {"answers":[{"id":"b","phrases":["y"]}]}'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q', 'answers': [{'id': 'q', 'phrases': ['y']}]}]},
+            'Duplicate command or question ID "q"'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [
+            {'id': 'q', 'answers': [{'id': 'b', 'phrases': ['y']}]}, {'id': 'r', 'answers': [{'id': 'q', 'phrases': ['z']}]}
+        ]}, 'Duplicate command or question ID "q"'],
+        [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [
+            {'id': 'q', 'answers': [{'id': 'b', 'phrases': ['y']}]}, {'id': 'q', 'answers': [{'id': 'c', 'phrases': ['z']}]}
+        ]}, 'Duplicate command or question ID "q"'],
+
+        // Patterns that aren't - a stray "<" or ">", and a slot that isn't one
+        [commands({'id': 'a', 'phrases': ['<show my balance']}), 'Unexpected "<" in phrase "<show my balance"'],
+        [commands({'id': 'a', 'phrases': ['show > balance']}), 'Unexpected ">" in phrase "show > balance"'],
+        [commands({'id': 'a', 'phrases': ['set {level:1-10']}),
+            'Bad slot "{level:1-10" in phrase "set {level:1-10" - {name:min-max}, {list}, or {list=value}'],
+        [commands({'id': 'a', 'phrases': ['set {level: 1-10}']}),
+            'Bad slot "{level:" in phrase "set {level: 1-10}" - {name:min-max}, {list}, or {list=value}'],
+        [commands({'id': 'a', 'phrases': ['set level}']}),
+            'Bad slot "level}" in phrase "set level}" - {name:min-max}, {list}, or {list=value}'],
+        [{'lists': {'payee': ['Mom']}, ...commands({'id': 'a', 'phrases': ['pay x{payee=Mom}']})},
+            'Bad slot "x{payee=Mom}" in phrase "pay x{payee=Mom}" - {name:min-max}, {list}, or {list=value}'],
+
+        // A list's values - words, their patterns without slots (a list can't hold itself)
+        [{'lists': {'thing': {'A': 'a {thing}'}}, ...commands({'id': 'a', 'phrases': ['get {thing}']})},
+            'The list "thing"\'s value "A" ("a {thing}") - a value is a word, its pattern words, not slots'],
+        [{'lists': {'payee': ['Credit Card']}, ...commands({'id': 'a', 'phrases': ['pay {payee}']})},
+            'The list "payee"\'s value "Credit Card" ("Credit Card") - a value is a word, its pattern words, not slots'],
+
+        // A number in words, matched word by word but heard as one - and a phrase said two ways that are one
+        [commands({'id': 'a', 'phrases': ['show the last twenty five transactions']}),
+            'Phrase "show the last twenty five transactions" has a number in words - write it in digits ("show the last 25 transactions")'],
+        [commands({'id': 'a', 'phrases': ['show (a | one) hundred {n:1-9} items']}),
+            'Phrase "show a hundred {n:1-9} items" has a number in words - write it in digits ("show 100")'],
+        [commands({'id': 'a', 'phrases': ['page two']}, {'id': 'b', 'phrases': ['page 2']}), 'Phrase "page 2" is in commands "a" and "b"'],
+
+        // A phrase that another command's slot matches - neither would act
+        [commands({'id': 'a', 'phrases': ['bet 100']}, {'id': 'b', 'phrases': ['bet {amount:1-500}']}),
+            'Phrase "bet 100" is in command "a", and command "b" matches it'],
+        [{'lists': {'payee': ['Mom', 'Dad']}, ...commands({'id': 'a', 'phrases': ['pay {payee}']}, {'id': 'b', 'phrases': ['pay mom']})},
+            'Phrase "pay mom" is in command "b", and command "a" matches it']
     ];
     for (const [tree, message] of errors) {
         assert.throws(() => compileCommands(tree), {message});
     }
+
+    // A number out of the slot's range isn't its
+    const bets = compileCommands(commands({'id': 'a', 'phrases': ['bet 600']}, {'id': 'b', 'phrases': ['bet {amount:1-500}']}));
+    assert.deepEqual(new CommandChooser(bets).matchText('bet 600'), {'id': 'a', 'exact': true, 'values': {}});
 });
 
 

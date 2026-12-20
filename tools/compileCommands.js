@@ -7,7 +7,7 @@
 // pattern syntax:
 //
 //   [words]     optional
-//   (a | b)     a choice
+//   (a | b)     a choice - "a | b" alone is one, too
 //   <name>      a named word group, from the tree's "words" - "<show> my balance"
 //   ...         a gap of up to three words ("... help ..."); a phrase with gaps matches only if no phrase matches
 //               exactly, and its expected phrases are its parts
@@ -16,6 +16,9 @@
 //   {list}      a list slot - one of the list's values, a word of its own - "transfer to {payee}"; the match has the
 //               value ({payee: "Mom"})
 //   {list=V}    a fixed value - no words, but the match has the list's value V: "save <amount> {payee=Savings}"
+//
+// A number is written in digits ("show the last 25 transactions") - as PicoHear writes it, and as the transcript's
+// number words are read ("twenty five" is 25).
 //
 // The tree: {words: {name: pattern}, lists: {name: {value: pattern} or [value]}, prefixes: [pattern], suffixes:
 // [pattern], commands: [{id, description, help, examples: [pattern], phrases: [pattern], commands: [...]}], questions:
@@ -26,12 +29,12 @@
 // or phrases is a page that isn't said - a context for its children (a page reached from another, without that page's
 // commands): its regular expression never matches.
 
+import {CommandChooser, normalizeText} from '../lib/chooser.js';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
 import {basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadG2p} from 'picovox/lib/g2p.js';
-import {normalizeText} from '../lib/chooser.js';
 import {phraseModel} from 'picohear';
 import process from 'node:process';
 import {speechText} from 'picovox/lib/sentences.js';
@@ -86,7 +89,7 @@ export function parsePattern(pattern, words = {}, depth = 0) {
     if (depth > 10) {
         throw new Error(`Word groups nest too deeply in "${pattern}"`);
     }
-    const symbols = pattern.match(/\.\.\.|<[^>]*>|[[\]()|]|[^\s[\]()|<>]+/g) ?? [];
+    const symbols = pattern.match(/\.\.\.|<[^>]*>|[[\]()|]|[^\s[\]()|<>]+|\S/g) ?? [];
     let pos = 0;
     const parseSequence = () => {
         const sequence = [];
@@ -105,6 +108,8 @@ export function parsePattern(pattern, words = {}, depth = 0) {
                 sequence.push({options, 'optional': symbol === '['});
             } else if (symbol === '...') {
                 sequence.push({'gap': true});
+            } else if (symbol === '<' || symbol === '>') {
+                throw new Error(`Unexpected "${symbol}" in phrase "${pattern}"`);
             } else if (symbol.startsWith('<')) {
                 const name = symbol.slice(1, -1);
                 if (!(name in words)) {
@@ -112,16 +117,25 @@ export function parsePattern(pattern, words = {}, depth = 0) {
                 }
                 sequence.push({'options': [parsePattern(words[name], words, depth + 1)], 'optional': false});
             } else {
+                if (/[{}]/.test(symbol.replace(SLOT, '')) && !FIXED.test(symbol)) {
+                    throw new Error(`Bad slot "${symbol}" in phrase "${pattern}" - {name:min-max}, {list}, or {list=value}`);
+                }
                 sequence.push({'word': symbol});
             }
         }
         return sequence;
     };
-    const sequence = parseSequence();
+
+    // The pattern - a sequence, or a choice of sequences ("a | b")
+    const options = [parseSequence()];
+    while (symbols[pos] === '|') {
+        pos++;
+        options.push(parseSequence());
+    }
     if (pos !== symbols.length) {
         throw new Error(`Unexpected "${symbols[pos]}" in phrase "${pattern}"`);
     }
-    return sequence;
+    return options.length === 1 ? options[0] : [{options, 'optional': false}];
 }
 
 
@@ -276,13 +290,20 @@ function expectedPhrases(patterns, words, lists) {
 
 // Compile a command tree
 export function compileCommands(tree) {
+    if (!Array.isArray(tree?.commands)) {
+        throw new Error('The command tree has no "commands" list');
+    }
     const words = tree.words ?? {};
     const commands = [];
     const help = {};
+    const questionIds = new Set((tree.questions ?? []).map((question) => question.id));
     const addCommands = (nodes, parent, answer = false) => {
         for (const node of nodes) {
-            if (commands.some((command) => command.id === node.id)) {
-                throw new Error(`Duplicate command ID "${node.id}"`);
+            if (typeof node?.id !== 'string' || node.id === '') {
+                throw new Error(`A command has no ID: ${JSON.stringify(node)}`);
+            }
+            if (commands.some((command) => command.id === node.id) || questionIds.has(node.id)) {
+                throw new Error(`Duplicate command or question ID "${node.id}"`);
             }
             if (node.help !== undefined) {
                 help[node.id] = node.help;
@@ -298,10 +319,15 @@ export function compileCommands(tree) {
     addCommands(tree.commands, null);
 
     // Questions - each question's answers are commands under it, active while the page asks it (voice.ask)
+    const asked = new Set();
     for (const question of tree.questions ?? []) {
-        if (commands.some((command) => command.id === question.id)) {
+        if (typeof question?.id !== 'string' || question.id === '') {
+            throw new Error(`A question has no ID: ${JSON.stringify(question)}`);
+        }
+        if (asked.has(question.id)) {
             throw new Error(`Duplicate command or question ID "${question.id}"`);
         }
+        asked.add(question.id);
         if ((question.answers ?? []).length === 0) {
             throw new Error(`Question "${question.id}" has no answers`);
         }
@@ -322,20 +348,33 @@ export function compileCommands(tree) {
             if (phrase === '') {
                 throw new Error(`Command "${command.id}" has a phrase with no words`);
             }
+
+            // A number in words is matched word by word ("twenty five" as "20 5"), but heard as one (25)
+            for (const run of phrase.split(/\S*\{[^}]*\}\S*/)) {
+                if (normalizeText(run) !== run.split(' ').map(normalizeText).filter((word) => word !== '').join(' ')) {
+                    throw new Error(`Phrase "${phrase}" has a number in words - write it in digits ("${normalizeText(run)}")`);
+                }
+            }
             for (const prefix of command.answer ? [''] : prefixes) {
                 for (const suffix of command.answer ? [''] : suffixes) {
                     const text = `${prefix} ${phrase} ${suffix}`.trim();
-                    const owner = owners.get(text.toLowerCase());
+                    const key = text.includes('{') ? text.toLowerCase() : normalizeText(text);
+                    const owner = owners.get(key);
                     if (owner !== undefined && owner !== command.id) {
                         throw new Error(`Phrase "${text}" is in commands "${owner}" and "${command.id}"`);
                     }
-                    owners.set(text.toLowerCase(), command.id);
+                    owners.set(key, command.id);
                 }
             }
         }
     }
     const lists = Object.entries(tree.lists ?? {}).map(([name, values]) => {
         const entries = Array.isArray(values) ? values.map((value) => [value, value]) : Object.entries(values);
+        for (const [value, pattern] of entries) {
+            if (/[{}]/.test(pattern) || /\s|[{}]/.test(value)) {
+                throw new Error(`The list "${name}"'s value "${value}" ("${pattern}") - a value is a word, its pattern words, not slots`);
+            }
+        }
         return {name, 'values': entries.map(([value]) => value), 'patterns': entries.map(([, pattern]) => pattern)};
     });
     const slots = {'list': [], lists, words, 'groups': 0};
@@ -376,7 +415,7 @@ export function compileCommands(tree) {
     const textRegex = (patterns, gaps, answer) =>
         (answer ? `^(?:${alternation(patterns, gaps)})$` : `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`);
 
-    return {
+    const compiled = {
         'commands': commands.map(({id, parent, examples, patterns, answer}) => {
             const exact = patterns.length > 0 ? textRegex(patterns, false, answer) : '(?!)';
             const loose = patterns.length > 0 ? textRegex(patterns, true, answer) : exact;
@@ -397,6 +436,19 @@ export function compileCommands(tree) {
         'lists': lists.map(({name, values}) => ({name, values})),
         expect
     };
+
+    // A command's phrase that another's slots match too ("pay mom" and "pay {payee}") - neither would act
+    const chooser = new CommandChooser(compiled);
+    const slotted = compiled.commands.flatMap((command, ix) => (command.slots ? [ix] : []));
+    for (const [text, owner] of owners) {
+        for (const ix of text.includes('{') ? [] : slotted) {
+            const {id} = compiled.commands[ix];
+            if (id !== owner && chooser.patterns[ix].exact.test(`${text} `) && chooser.slotValues(ix, text, 'exact') !== null) {
+                throw new Error(`Phrase "${text}" is in command "${owner}", and command "${id}" matches it`);
+            }
+        }
+    }
+    return compiled;
 }
 
 
