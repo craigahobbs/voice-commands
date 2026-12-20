@@ -137,7 +137,7 @@ build/session/session.wav: tools/makeSession.py Makefile
 	mkdir -p build/session
 	GAP=7 python3 tools/makeSession.py $@ Samantha 9 "Show me my account balance." "Sign in." "Show my transactions." \
 		"Show only deposits." "I wonder what's for dinner." "Transfer 75 dollars to Mom." "Never mind." \
-		"Transfer money." "What can I say?" "Twenty dollars." "To my dad." "Yes." "Help me.@11" "Log me out."
+		"Transfer money." "What can I say?" "Twenty dollars." "To my dad." "Yes." "What can I do here?@11" "Log me out."
 
 build/session/barge.wav: tools/makeSession.py Makefile
 	mkdir -p build/session

@@ -208,7 +208,7 @@ make every sentence sound like a command. While dictation is open:
 - it and a question are never open together - each closes the other - and it closes when listening stops (null).
 
 `voice.answerDictation(text)` gives it typed text. Each transcript has the dictated text (`dictation`, null if none), and the
-`dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 19% word
+`dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 20% word
 error on people reading books - so show the text, and let the person fix it, where it matters.
 
 ## Conversations
@@ -224,8 +224,8 @@ While the question is open, its answers are active along with the other commands
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question - except help, which says the question's answers and leaves it open; and the question closes 8 seconds
 after the page last spoke, without an answer. `voice.answer('yes')` answers from a button. Few answers active means
-accurate answers - in the dev cases, "yes" is 83% correct ("yeah" and "yep" are heard as "yet"), "no" 100%, amounts
-98% (with the right value), and payees 95%.
+accurate answers - in the dev cases, "yes" is 72% correct ("yeah" and "yep" are heard as "yet"), "no" 90%, amounts
+94% (with the right value), and payees 86%.
 
 The demo's conversations:
 
@@ -270,17 +270,18 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 98%, 48% | 98% | 98% | - |
-| -30 dB | 98%, 48% | 98% | 99% | none acted |
-| -20 dB | 91%, 21% | 88% | 97% | none acted |
-| -10 dB | 69%, 0% | 86% | 96% | 1 acted |
-| 0 dB (no echo cancellation) | 56%, 0% | 96% | 98% | 2 acted |
+| none (headphones) | 93%, 46% | 92% | 95% | - |
+| -30 dB | 95%, 47% | 92% | 95% | none acted |
+| -20 dB | 81%, 19% | 89% | 90% | none acted |
+| -10 dB | 65%, 0% | 87% | 94% | 2 acted |
+| 0 dB (no echo cancellation) | 39%, 0% | 86% | 94% | 2 acted |
 
 Her echo acted only at -10 dB and louder: her greeting "I'm Demo Bank's voice assistant" was heard as "I'm done a
 bank's voice assistant", and "I'm done" is a goodbye. Her spoken help names commands ("you can check your balance"),
-and its echo never acted. The 10 dB raise matters: without it, answers at 60% were 71%
-correct at -30 dB, and 7% cut her off. In a quiet room (`--noise=-75`: the table's room is -55 dBFS), her echo at
--30 dB doesn't act either, and answers at 60% are 97% correct, 43% cutting her off. The louder her echo, the less an answer over her is understood (two voices at
+and its echo never acted. The 10 dB raise matters: without it, answers at 60% were 82%
+correct at -30 dB, 11% cut her off, and her echo acted once. In a quiet room (`--noise=-75`: the table's room is -55
+dBFS), her echo at -30 dB doesn't act either (at -20 dB, her greeting twice), and answers at 60% are 94% correct, 44%
+cutting her off. The louder her echo, the less an answer over her is understood (two voices at
 once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
 with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
 the page speaks.
@@ -344,27 +345,30 @@ campaign: there, "transfer 50 dollars to savings" gets "Transfer 50 dollars to s
 
 ## Results
 
-Measured on an Apple M3 Max. The test voices are macOS's synthetic English voices: 8 accents by default - none of
-them heard in PicoHear's training - and 28 (including the older robotic ones) for held-out measurements, 18 of which
-PicoHear trained on (other sentences).
+Measured on an Apple M3 Max, with PicoHear's network trained only on speech whose license allows it (people reading,
+and PicoVox's and Phonon's voices). The test voices are macOS's synthetic English voices - PicoHear never trained on
+them: 8 accents by default, and 28 (including the older robotic ones) for held-out measurements. PicoHear's previous
+network, which trained on other macOS voices (their license is for personal, non-commercial use), heard these voices
+better - its results are in parentheses.
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the
-settings commands, the social commands, and answers; 8 voices): 92.1% correct, 5 of 2,416 a wrong command, and 2 of
-512 "none" cases acted ("huh" and "can you hear me" heard as "home"; none with a question open). By voice, from 85%
-(Aman) to 98% (Reed, US). The misses are mishearings, mostly of short words - "show all" heard as "show", "yeah" and
-"yep" as "yet", "help" (88% correct) as "huh"; the social commands are 83-94% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95%
-correct, scoring the audio against the phrases.
+settings commands, the social commands, and answers; 8 voices): 86.4% correct (92.1%), 3 of 2,416 a wrong command,
+and 7 of 512 "none" cases acted (2) - "hmm" heard as "home" or "2", "uh huh" as "hi" or "I'm done", and "can you hear
+me" as "can you home". By voice, from 72% (Grandma, UK) to 95% (Samantha, US). The misses are mishearings - a plural's
+ending ("transactions" heard as "transaction"), "you're" as "you", and short words: "help" (85% correct) as "how",
+"yeah" and "yep" as "yet"; the social commands are 64-90% correct. Moonshine streaming tiny (44M parameters, 49 MB),
+which this replaced, was 95% correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
 match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 66% acted on correctly, 2% a wrong
-command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The voices PicoHear trained on averaged 66%, the
-others 64%. Coverage is the lever: Moonshine's measurements found the match model contains 70% of the held-out
-phrasings, and the phrasings it lacks almost never work.
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 56% acted on correctly (66%), 2% a
+wrong command, and 1% of the "none" remarks acted (none; Moonshine: 60%, 1%, and 1%). The older robotic voices are
+the hardest (Kathy 38%, Ralph 40%); the 8 default voices 62% (64%). Coverage is the lever: Moonshine's measurements
+found the match model contains 70% of the held-out phrasings, and the phrasings it lacks almost never work.
 
 **Numbers.** "Transfer 75 dollars to Mom" is heard as "transfer 75 dollars to mom" - the recognizer writes numbers in
-digits. A test match model of bets and volume (`test/models/slots.json`) is 93% correct with 8 voices (Moonshine:
-79%); its short commands ("bet 50") are the hardest.
+digits. A test match model of bets and volume (`test/models/slots.json`) is 94% correct with 8 voices (93%;
+Moonshine: 79%); its short commands ("bet 50") are the hardest.
 
 **Speed.** From the end of speech to the action: 80-170 ms in the browser session (hearing and matching - the
 voice detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to
@@ -374,7 +378,7 @@ listen 0.2-0.3 s after it starts loading - downloading, expecting the site's phr
 AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. All 14 of the
 session's utterances are correct: balance (redirected to sign-in), sign in, transactions, deposits, a remark (no
 action), "transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "what can I say"
-(help, the question left open), "twenty dollars", "to my dad", and "yes", "help me", and log out. The barge-in
+(help, the question left open), "twenty dollars", "to my dad", and "yes", "what can I do here", and log out. The barge-in
 session's 6 are correct. Safari and Firefox are not tested.
 
 ## Limits
@@ -383,8 +387,8 @@ session's 6 are correct. Safari and Firefox are not tested.
 - **Mishearing:** a command acts only if what was heard matches a pattern, and the recognizer is small - short words
   and word endings are its weak spots. The `voice-match-model` skill writes the phrasings, and the validator measures
   them.
-- **Test voices:** they are synthetic, and PicoHear trained on some of them. Real microphones, rooms, and accents need
-  testing.
+- **Test voices:** they are synthetic (PicoHear never trained on them - it hears people about as well as it did, but
+  these voices worse). Real microphones, rooms, and accents need testing.
 - **Noise:** the voice detector is energy-based. It ignores a room's rumble and hum (below 150 Hz), and a click doesn't
   hold an utterance open, but a TV or other loud, changing sound can start an utterance or keep one from ending.
   Off-topic speech rarely matches a command, but confirm consequential actions with a question.
@@ -411,7 +415,8 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
   what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
 - **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see above).
 - **`make validate`** - validates the demo's match model (`demo/commands.json`) with its dev cases (`test/bank-dev.json`), 8 voices: it
-  passes with 90% correct and at most 1% of the "none" cases acted (92% and none, about five minutes).
+  passes with 90% correct and at most 1% of the "none" cases acted (about five minutes - PicoHear's current network,
+  86% and 1.4%, doesn't pass; its previous one did, 92% and 0.4%).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
