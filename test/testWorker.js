@@ -1,52 +1,15 @@
-// Tests of the voice command worker (lib/worker.js) - its messages, with PicoHear's real network and word files from a
-// fake fetch, and a fake audio port
+// Tests of the voice command worker (lib/worker.js) - its messages, with PicoHear (its model built in) and a fake audio
+// port
 // usage: node --test test/testWorker.js
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import commands from '../demo/commands.js';
 import {test} from 'node:test';
-
-
-const MODEL = new URL('../node_modules/picohear/model/', import.meta.url);
-const files = {
-    'https://test/picohear.safetensors': new Uint8Array(readFileSync(new URL('picohear.safetensors', MODEL))),
-    'https://test/words.bin': new Uint8Array(readFileSync(new URL('words.bin', MODEL)))
-};
-const urls = {
-    'picohearUrl': new URL('../node_modules/picohear/lib/index.js', import.meta.url).href,
-    'modelUrl': 'https://test/picohear.safetensors',
-    'wordsUrl': 'https://test/words.bin',
-    'commandsUrl': new URL('../lib/commands.js', import.meta.url).href
-};
-
-// A file's response, in 256 KB chunks - with its Content-Length unless sized is false; a missing file is a 404
-function response(url, sized) {
-    const bytes = files[url];
-    if (bytes === undefined) {
-        return new Response('Not found', {'status': 404});
-    }
-    const chunks = [];
-    for (let offset = 0; offset < bytes.length; offset += 262144) {
-        chunks.push(bytes.slice(offset, offset + 262144));
-    }
-    const body = new ReadableStream({
-        'pull': (controller) => {
-            if (chunks.length > 0) {
-                controller.enqueue(chunks.shift());
-            } else {
-                controller.close();
-            }
-        }
-    });
-    return new Response(body, {'headers': sized ? {'Content-Length': String(bytes.length)} : {}});
-}
 
 
 test('the worker - loading, listening, the context, holding, saying, dictation, and stopping', async () => {
     const messages = [];
-    const original = {'postMessage': globalThis.postMessage, 'fetch': globalThis.fetch};
+    const original = {'postMessage': globalThis.postMessage};
     globalThis.postMessage = (message) => messages.push(message);
-    let sized = null;
-    globalThis.fetch = (url) => Promise.resolve(response(url, sized(url)));
     try {
         await import('../lib/worker.js');
         const send = (data) => globalThis.onmessage({data});
@@ -61,37 +24,30 @@ test('the worker - loading, listening, the context, holding, saying, dictation, 
         await send({'type': 'start', 'port': {'close': () => null}, 'sampleRate': 48000});
         assert.deepEqual(take().map((message) => message.type), ['error']);
 
-        // A file that won't load, and the other's size unknown (a total of 0)
-        sized = () => false;
-        await send({'type': 'load', ...urls, 'wordsUrl': 'https://test/missing.bin'});
-        await new Promise((resolve) => {
-            // The other file finishes loading
-            setTimeout(resolve, 50);
-        });
-        const failed = take();
-        assert.deepEqual(failed.filter((message) => message.type === 'error'), [
-            {'type': 'error', 'message': 'Could not load https://test/missing.bin (404)'}
-        ]);
-        assert(failed.filter((message) => message.type === 'progress').every((message) => message.total === 0));
+        // PicoHear doesn't import
+        const missing = new URL('../build/missing/picohear.js', import.meta.url).href;
+        await send({'type': 'load', commands, 'picohear': missing, 'stopCommands': []});
+        const [failed] = take();
+        const help = '(a page without a bundler maps "picohear" in its import map)';
+        assert.equal(failed.type, 'error');
+        assert(failed.message.startsWith('Could not import PicoHear - ') && failed.message.includes('missing'));
+        assert(failed.message.endsWith(help));
 
-        // Loading - the progress, both files' sizes known, then the commands; held while it loads
-        sized = () => true;
-        const loading = send({'type': 'load', ...urls});
+        // Loading - PicoHear by name (a bundler's); held while it loads
+        const loading = send({'type': 'load', commands, 'picohear': null, 'stopCommands': ['cancelTransfer']});
         const held = send({'type': 'hold', 'on': true});
         await loading;
         await held;
-        const loaded = take();
-        const progress = loaded.filter((message) => message.type === 'progress');
-        const total = files[urls.modelUrl].length + files[urls.wordsUrl].length;
-        assert(progress.length >= 8);
-        assert(progress.every((message) => message.total === total));
-        assert.equal(progress.at(-1).loaded, total);
-        const {type, bytes, commands} = loaded.at(-1);
-        assert.equal(type, 'loaded');
-        assert.equal(bytes, total);
-        assert.deepEqual(commands[0], {'id': 'home', 'parent': null});
+        const [loaded] = take();
+        assert.equal(loaded.type, 'loaded');
+        assert.equal(typeof loaded.ms, 'number');
 
-        // Held while it loaded - the microphone's audio is ignored
+        // ... and by the page's URL for it
+        await send({'type': 'load', commands, 'picohear': import.meta.resolve('picohear'), 'stopCommands': []});
+        assert.deepEqual(take().map((message) => message.type), ['loaded']);
+        await send({'type': 'hold', 'on': true});
+
+        // Held - the microphone's audio is ignored
         const heldPort = {'close': () => null, 'onmessage': null};
         await send({'type': 'start', 'port': heldPort, 'sampleRate': 16000});
         for (let ix = 0; ix < 10; ix++) {
@@ -126,7 +82,6 @@ test('the worker - loading, listening, the context, holding, saying, dictation, 
         assert.deepEqual(take(), []);
     } finally {
         globalThis.postMessage = original.postMessage;
-        globalThis.fetch = original.fetch;
         delete globalThis.onmessage;
     }
 });

@@ -1,9 +1,38 @@
 {
-    "private": true,
     "type": "module",
     "name": "voice-commands",
-    "description": "Voice commands for static web sites - speech recognition in the page, in plain JavaScript",
+    "version": "0.1.0",
+    "description": "Voice commands for web pages - speech recognition in the page, in plain JavaScript",
+    "keywords": [
+        "voice-commands",
+        "speech-recognition",
+        "voice-control",
+        "accessibility",
+        "offline"
+    ],
+    "homepage": "https://github.com/craigahobbs/voice-commands#readme",
+    "bugs": "https://github.com/craigahobbs/voice-commands/issues",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/craigahobbs/voice-commands.git"
+    },
     "license": "MIT",
+    "author": {
+        "name": "Craig A. Hobbs",
+        "url": "https://github.com/craigahobbs"
+    },
+    "main": "./lib/index.js",
+    "exports": {
+        ".": "./lib/index.js",
+        "./package.json": "./package.json"
+    },
+    "bin": {
+        "voice-commands-compile": "./tools/compileCommands.js"
+    },
+    "files": [
+        "lib/**/*",
+        "tools/compileCommands.js"
+    ],
     "dependencies": {
         "picohear": "file:../picohear",
         "picovox": "~2.0"

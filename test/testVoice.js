@@ -1,7 +1,7 @@
 // Tests of voice commands for a web page (lib/voice.js), in a fake browser - its worker, microphone, and audio
 // usage: node --test test/testVoice.js
+import {VoiceCommands, moduleUrl} from '../lib/voice.js';
 import {after, before, beforeEach, mock, test} from 'node:test';
-import {VoiceCommands} from '../lib/voice.js';
 import assert from 'node:assert/strict';
 import {setImmediate} from 'node:timers/promises';
 
@@ -93,12 +93,14 @@ class FakeAudioContext extends EventTarget {
     }
 
     createGain() {
-        return {...this.node('mute'), 'gain': {'value': 1}};
+        this.mute = {...this.node('mute'), 'gain': {'value': 1}};
+        return this.mute;
     }
 }
 
 class FakeAudioWorkletNode {
     constructor(context, name) {
+        browser.nodes.push(this);
         this.name = name;
         this.messages = [];
         this.port = {'postMessage': (...args) => this.messages.push(args)};
@@ -108,6 +110,7 @@ class FakeAudioWorkletNode {
 
 class FakeMessageChannel {
     constructor() {
+        browser.channels.push(this);
         this.port1 = {'name': 'port1'};
         this.port2 = {'name': 'port2'};
     }
@@ -148,7 +151,7 @@ after(() => {
 
 beforeEach(() => {
     Object.assign(browser, {
-        'workers': [], 'contexts': [], 'devices': [], 'constraints': [], 'modules': [],
+        'workers': [], 'contexts': [], 'devices': [], 'constraints': [], 'modules': [], 'nodes': [], 'channels': [],
         'addModule': (url) => {
             browser.modules.push(url);
             return Promise.resolve();
@@ -162,19 +165,34 @@ beforeEach(() => {
 // Settle the promises waiting
 const flush = () => setImmediate();
 
+// The newest worker
+const worker = () => browser.workers.at(-1);
+
+// The worker heard a command (or answer) that acts
+const heard = (id) => worker().send({
+    'type': 'transcript', 'text': id, 'match': {id, 'exact': true, 'values': {}}, 'acted': true, 'dictation': null, 'ms': 30
+});
+
+// A choice heard (heard's)
+const choice = (id) => ({id, 'values': {}, 'source': 'voice', 'exact': true, 'text': id, 'ms': 30});
+
 // The events a VoiceCommands dispatches - [type, detail]
 function record(voice) {
     const events = [];
-    for (const type of ['state', 'progress', 'level', 'speech', 'transcript', 'choice', 'error', 'question', 'answer', 'dictation']) {
+    for (const type of ['state', 'level', 'speech', 'transcript', 'choice', 'error', 'question', 'answer', 'dictation']) {
         voice.addEventListener(type, ({detail}) => events.push([type, detail]));
     }
     return events;
 }
 
-// The commands the worker loaded - the bank's, in part
-const COMMANDS = [
-    {'id': 'home', 'parent': null}, {'id': 'help', 'parent': null}, {'id': 'yes', 'parent': 'yesNo'}, {'id': 'no', 'parent': 'yesNo'}
-];
+// The compiled commands - the bank's, in part
+const COMMANDS = {
+    'commands': [
+        {'id': 'home', 'parent': null}, {'id': 'help', 'parent': null}, {'id': 'transfer', 'parent': null},
+        {'id': 'cancelTransfer', 'parent': 'transfer'}, {'id': 'yes', 'parent': 'yesNo'}, {'id': 'no', 'parent': 'yesNo'}
+    ],
+    'help': {'home': 'go home', 'transfer': 'transfer money', 'cancelTransfer': 'cancel the transfer', 'yesNo': 'say yes or no'}
+};
 
 // A microphone stream with one track
 function microphone(label = 'Desk Mic', deviceId = 'desk') {
@@ -191,26 +209,45 @@ async function start(voice, {label, deviceId} = {}) {
     };
     const starting = voice.start();
     await flush();
-    voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    worker().send({'type': 'loaded', 'ms': 1500});
     await starting;
     return {track, 'context': browser.contexts.at(-1)};
 }
 
 
-test('the options - the commands relative to the page, and PicoHear beside the library', () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
-    assert.equal(voice.options.commandsUrl, 'https://site.test/app/lib/commands.js');
-    assert(voice.options.picohearUrl.endsWith('/node_modules/picohear/lib/index.js'));
-    assert(voice.options.modelUrl.endsWith('/node_modules/picohear/model/picohear.safetensors'));
-    assert(voice.options.wordsUrl.endsWith('/node_modules/picohear/model/words.bin'));
-    assert.deepEqual([voice.bargeIn, voice.echoCancellation, voice.deviceId, voice.listening], [true, true, null, false]);
-
-    const custom = new VoiceCommands({
-        'commandsUrl': '/c.js', 'bargeIn': false, 'echoCancellation': false, 'deviceId': 'usb', 'picohearUrl': 'p', 'modelUrl': 'm',
-        'wordsUrl': 'w'
-    });
-    assert.deepEqual(custom.options, {'commandsUrl': 'https://site.test/c.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'});
+test('the commands and options', () => {
+    const voice = new VoiceCommands(COMMANDS);
+    assert.deepEqual([voice.bargeIn, voice.echoCancellation, voice.deviceId], [true, true, null]);
+    assert.deepEqual([voice.listening, voice.context, voice.question, voice.dictating], [false, null, null, false]);
+    const custom = new VoiceCommands(COMMANDS, {'bargeIn': false, 'echoCancellation': false, 'deviceId': 'usb', 'stopCommands': ['home']});
     assert.deepEqual([custom.bargeIn, custom.echoCancellation, custom.deviceId], [false, false, 'usb']);
+
+    // The compiled commands - not the module, its URL, or nothing - and stop commands that are commands
+    for (const commands of [{'default': COMMANDS}, 'demo/commands.js', null, undefined]) {
+        assert.throws(
+            () => new VoiceCommands(commands),
+            new TypeError("VoiceCommands: the commands are the compiled commands - the module's default export")
+        );
+    }
+    assert.throws(
+        () => new VoiceCommands(COMMANDS, {'stopCommands': ['home', 'stop', 'yesNo']}),
+        new Error('VoiceCommands: the stop commands "stop", "yesNo" aren\'t commands')
+    );
+});
+
+
+test('a module\'s URL, by the import map (in Node, its resolution) - null if there is none', () => {
+    assert(moduleUrl('picohear').endsWith('/node_modules/picohear/lib/index.js'));
+    assert.equal(moduleUrl('not-a-package'), null);
+});
+
+
+test('help - what can be said, for the context and the open question', () => {
+    const voice = new VoiceCommands(COMMANDS);
+    assert.equal(voice.help(), 'You can go home or transfer money.');
+    voice.setContext('transfer');
+    assert.equal(voice.help(), 'Here you can cancel the transfer. And anywhere, you can go home.');
+    assert.equal(voice.help({'unavailable': ['home']}), 'Here you can cancel the transfer.');
 });
 
 
@@ -225,35 +262,31 @@ test('the microphones - none on an insecure page', async () => {
 });
 
 
-test('loading - once, with the context; the progress, and an error', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'});
+test('loading - once, with the context; an error', async () => {
+    const voice = new VoiceCommands(COMMANDS, {'stopCommands': ['cancelTransfer']});
     const events = record(voice);
     voice.setContext('home');
+    assert.equal(voice.context, 'home');
     const loading = voice.load();
     assert.equal(voice.load(), loading);
     assert.equal(browser.workers.length, 1);
-    const [worker] = browser.workers;
-    assert(worker.url.endsWith('/lib/worker.js'));
-    assert.deepEqual(worker.options, {'type': 'module'});
-    assert.deepEqual(worker.messages, [
-        {'type': 'load', 'commandsUrl': 'https://site.test/app/lib/commands.js', 'picohearUrl': 'p', 'modelUrl': 'm', 'wordsUrl': 'w'},
+    const [first] = browser.workers;
+    assert(first.url.endsWith('/lib/worker.js'));
+    assert.deepEqual(first.options, {'type': 'module'});
+    assert.deepEqual(first.messages, [
+        {'type': 'load', 'commands': COMMANDS, 'picohear': moduleUrl('picohear'), 'stopCommands': ['cancelTransfer']},
         {'type': 'context', 'id': 'home', 'question': null},
         {'type': 'dictation', 'commands': null}
     ]);
-    worker.send({'type': 'progress', 'loaded': 10, 'total': 100});
-    worker.send({'type': 'error', 'message': 'Could not load m (404)'});
-    await assert.rejects(loading, {'message': 'Could not load m (404)'});
-    assert.deepEqual(events, [
-        ['state', {'state': 'loading', 'message': 'Loading the speech model'}],
-        ['progress', {'type': 'progress', 'loaded': 10, 'total': 100}]
-    ]);
+    first.send({'type': 'error', 'message': 'Could not import PicoHear'});
+    await assert.rejects(loading, {'message': 'Could not import PicoHear'});
+    assert.deepEqual(events, [['state', {'state': 'loading', 'message': 'Loading the speech model'}]]);
 
     // The failed worker is ended, and its later messages ignored - the next load tries again
-    assert.equal(worker.terminated, true);
-    assert.equal(voice.worker, null);
-    worker.send({'type': 'error', 'message': 'Could not load m (404)'});
+    assert.equal(first.terminated, true);
+    first.send({'type': 'error', 'message': 'Could not import PicoHear'});
     voice.setContext('help');
-    assert.equal(events.length, 2);
+    assert.equal(events.length, 1);
     const again = voice.load();
     assert.notEqual(again, loading);
     assert.equal(browser.workers.length, 2);
@@ -267,32 +300,32 @@ test('loading - once, with the context; the progress, and an error', async () =>
 
     // Loaded, a worker message error is an event
     const loaded = voice.load();
-    browser.workers[2].send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    browser.workers[2].send({'type': 'loaded', 'ms': 1500});
     await loaded;
     events.length = 0;
     browser.workers[2].send({'type': 'error', 'message': 'oops'});
     assert.equal(browser.workers[2].fail(), true);
-    assert.deepEqual(events, [['error', {'type': 'error', 'message': 'oops'}]]);
+    assert.deepEqual(events, [['error', {'code': 'worker', 'message': 'oops'}]]);
     assert.equal(voice.load(), loaded);
 });
 
 
 test('listening - the microphone, its audio to the worker, and the state', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     const events = record(voice);
     const {context} = await start(voice);
     assert.deepEqual(browser.constraints, [
         {'audio': {'channelCount': 1, 'echoCancellation': true, 'noiseSuppression': false, 'autoGainControl': false}}
     ]);
     assert.equal(voice.listening, true);
-    assert.deepEqual(voice.parents, new Map(COMMANDS.map(({id, parent}) => [id, parent])));
     assert(browser.modules[0].endsWith('/lib/capture.js'));
-    assert.deepEqual(voice.worker.messages.at(-1), {'type': 'start', 'port': voice.audio.channel.port2, 'sampleRate': 48000});
-    assert.deepEqual(voice.audio.node.messages, [[voice.audio.channel.port1, [voice.audio.channel.port1]]]);
+    const [channel] = browser.channels;
+    assert.deepEqual(worker().messages.at(-1), {'type': 'start', 'port': channel.port2, 'sampleRate': 48000});
+    assert.deepEqual(browser.nodes[0].messages, [[channel.port1, [channel.port1]]]);
     assert.deepEqual(context.connected, [['source', 'voice-capture'], ['mute', 'destination']]);
-    assert.equal(voice.audio.mute.gain.value, 0);
+    assert.equal(context.mute.gain.value, 0);
     assert.deepEqual(events.at(-1), ['state', {
-        'state': 'listening', 'message': 'Listening to Desk Mic (model 2.0 MB, ready in 1.5 s)', 'microphone': 'Desk Mic',
+        'state': 'listening', 'message': 'Listening to Desk Mic (the model ready in 1.5 s)', 'microphone': 'Desk Mic',
         'deviceId': 'desk'
     }]);
 
@@ -303,7 +336,7 @@ test('listening - the microphone, its audio to the worker, and the state', async
 
 
 test('the microphone - muted, unmuted, its audio suspended, disconnected', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     const {track, context} = await start(voice);
     const events = record(voice);
     track.dispatchEvent(new Event('mute'));
@@ -318,12 +351,12 @@ test('the microphone - muted, unmuted, its audio suspended, disconnected', async
     assert.equal(track.stopped, true);
     assert.equal(context.state, 'closed');
     assert.deepEqual(events, [
-        ['error', {'message': 'Desk Mic stopped sending audio'}],
+        ['error', {'code': 'muted', 'message': 'Desk Mic stopped sending audio'}],
         ['state', {'state': 'listening', 'message': 'Listening to Desk Mic', 'microphone': 'Desk Mic', 'deviceId': 'desk'}],
         ['state', {'state': 'off', 'message': 'Off'}],
-        ['error', {'message': 'Desk Mic disconnected - choose a microphone and turn voice on again'}]
+        ['error', {'code': 'disconnected', 'message': 'Desk Mic disconnected - choose a microphone and turn voice on again'}]
     ]);
-    assert.deepEqual(voice.worker.messages.at(-1), {'type': 'stop'});
+    assert.deepEqual(worker().messages.at(-1), {'type': 'stop'});
 
     // An old microphone's events are ignored
     events.length = 0;
@@ -338,20 +371,22 @@ test('the microphone - muted, unmuted, its audio suspended, disconnected', async
 
 
 test('listening fails - an insecure page, no permission, or the model', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     const events = record(voice);
     globalThis.navigator.mediaDevices = undefined;
     await voice.start();
     assert.deepEqual(events, [
         ['state', {'state': 'off', 'message': 'Off'}],
-        ['error', {'message': 'The microphone needs a secure page - HTTPS, or localhost on this computer (not site.test)'}]
+        ['error', {
+            'code': 'insecure', 'message': 'The microphone needs a secure page - HTTPS, or localhost on this computer (not site.test)'
+        }]
     ]);
 
     globalThis.navigator.mediaDevices = mediaDevices;
     events.length = 0;
     browser.getUserMedia = () => Promise.reject(Object.assign(new Error('Permission denied'), {'name': 'NotAllowedError'}));
     await voice.start();
-    assert.deepEqual(events.at(-1), ['error', {'message': 'Permission denied'}]);
+    assert.deepEqual(events.at(-1), ['error', {'code': 'denied', 'message': 'Permission denied'}]);
 
     // The model doesn't load - one error, and the next start tries again
     events.length = 0;
@@ -359,15 +394,15 @@ test('listening fails - an insecure page, no permission, or the model', async ()
     browser.getUserMedia = () => Promise.resolve(stream);
     const starting = voice.start();
     await flush();
-    voice.worker.send({'type': 'error', 'message': 'Could not load words.bin (404)'});
-    voice.worker?.send({'type': 'error', 'message': 'Could not load words.bin (404)'});
+    worker().send({'type': 'error', 'message': 'Could not import PicoHear'});
+    worker().send({'type': 'error', 'message': 'Could not import PicoHear'});
     await starting;
-    assert.deepEqual(events.map(([type, detail]) => [type, detail.message]), [
-        ['state', 'Loading the speech model'],
-        ['state', 'Off'],
-        ['error', 'Could not load words.bin (404)']
+    assert.deepEqual(events.map(([type, detail]) => [type, detail.code, detail.message]), [
+        ['state', undefined, 'Loading the speech model'],
+        ['state', undefined, 'Off'],
+        ['error', 'load', 'Could not import PicoHear']
     ]);
-    assert.equal(voice.audio, null);
+    assert.equal(browser.contexts.at(-1).state, 'closed');
     assert.equal(track.stopped, true);
     await start(voice);
     assert.equal(voice.listening, true);
@@ -376,7 +411,7 @@ test('listening fails - an insecure page, no permission, or the model', async ()
 
 
 test('started twice - one microphone; stopped while asking for it - none', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     const streams = [];
     let granted = null;
     browser.getUserMedia = () => new Promise((resolve) => {
@@ -409,7 +444,7 @@ test('started twice - one microphone; stopped while asking for it - none', async
     assert.notEqual(second, first);
     granted();
     await flush();
-    voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    worker().send({'type': 'loaded', 'ms': 1500});
     await Promise.all([first, second]);
     assert.equal(voice.listening, true);
     assert.deepEqual(streams.map((track) => track.stopped), [true, true, false]);
@@ -430,7 +465,7 @@ test('started twice - one microphone; stopped while asking for it - none', async
 
 test('the chosen microphone - and the default when it is gone', async () => {
     for (const name of ['OverconstrainedError', 'NotFoundError']) {
-        const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'deviceId': 'usb'});
+        const voice = new VoiceCommands(COMMANDS, {'deviceId': 'usb'});
         const {stream} = microphone('', 'default');
         browser.constraints = [];
         browser.getUserMedia = (constraints) => {
@@ -443,25 +478,25 @@ test('the chosen microphone - and the default when it is gone', async () => {
         const events = record(voice);
         const starting = voice.start();
         await flush();
-        voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+        worker().send({'type': 'loaded', 'ms': 1500});
         await starting;
         assert.deepEqual(browser.constraints.map(({audio}) => audio.deviceId ?? null), [{'exact': 'usb'}, null]);
         assert.equal(voice.deviceId, null);
-        assert.equal(events.at(-1)[1].message, 'Listening to the microphone (model 2.0 MB, ready in 1.5 s)');
+        assert.equal(events.at(-1)[1].message, 'Listening to the microphone (the model ready in 1.5 s)');
     }
 
     // Another error with the chosen microphone
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js', 'deviceId': 'usb'});
+    const voice = new VoiceCommands(COMMANDS, {'deviceId': 'usb'});
     const events = record(voice);
     browser.getUserMedia = () => Promise.reject(Object.assign(new Error('busy'), {'name': 'NotReadableError'}));
     await voice.start();
-    assert.deepEqual(events.at(-1), ['error', {'message': 'busy'}]);
+    assert.deepEqual(events.at(-1), ['error', {'code': 'microphone', 'message': 'busy'}]);
     assert.equal(voice.deviceId, 'usb');
 });
 
 
 test('stopped while starting - the capture module is loading', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     let added = null;
     browser.addModule = () => new Promise((resolve) => {
         added = resolve;
@@ -471,7 +506,7 @@ test('stopped while starting - the capture module is loading', async () => {
     const events = record(voice);
     const starting = voice.start();
     await flush();
-    voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
+    worker().send({'type': 'loaded', 'ms': 1500});
     await flush();
 
     // Unmuted before listening - nothing to say
@@ -485,23 +520,29 @@ test('stopped while starting - the capture module is loading', async () => {
 
 
 test('the worker\'s messages - transcripts act, and other messages are events', async () => {
-    const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+    const voice = new VoiceCommands(COMMANDS);
     await start(voice);
     const events = record(voice);
     const match = {'id': 'home', 'exact': true, 'values': {}};
-    voice.worker.send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
-    voice.worker.send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
-    voice.worker.send({'type': 'level', 'level': -40, 'noise': -60, 'speaking': false});
-    voice.worker.send({'type': 'speech'});
-    voice.worker.send({'type': 'loaded', 'bytes': 2e6, 'ms': 1500, 'commands': COMMANDS});
-    voice.worker.send({'type': 'error', 'message': 'oops'});
-    assert.deepEqual(events.map(([type]) => type), ['transcript', 'choice', 'transcript', 'level', 'speech', 'error']);
-    assert.deepEqual(events[1][1], {'id': 'home', 'values': {}, 'source': 'voice', 'exact': true, 'text': 'go home', 'ms': 30});
+    worker().send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
+    worker().send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
+    worker().send({'type': 'level', 'level': -40, 'noise': -60, 'speaking': false});
+    worker().send({'type': 'speech'});
+    worker().send({'type': 'loaded', 'ms': 1500});
+    worker().send({'type': 'error', 'message': 'oops'});
+    assert.deepEqual(events, [
+        ['transcript', {'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30}],
+        ['choice', {'id': 'home', 'values': {}, 'source': 'voice', 'exact': true, 'text': 'go home', 'ms': 30}],
+        ['transcript', {'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20}],
+        ['level', {'level': -40, 'noise': -60, 'speaking': false}],
+        ['speech', {}],
+        ['error', {'code': 'worker', 'message': 'oops'}]
+    ]);
 
     // Heard as listening stopped - too late to act
     voice.stop();
     events.length = 0;
-    voice.worker.send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
+    worker().send({'type': 'transcript', 'text': 'go home', match, 'acted': true, 'dictation': null, 'ms': 30});
     assert.deepEqual(events, []);
 });
 
@@ -509,23 +550,25 @@ test('the worker\'s messages - transcripts act, and other messages are events', 
 test('questions - answered, answered from a button, help, another command, and no answer in time', async () => {
     mock.timers.enable({'apis': ['setTimeout']});
     try {
-        const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        const voice = new VoiceCommands(COMMANDS);
         await start(voice);
         const events = record(voice);
 
-        // Answered by voice - help leaves it open
+        // Answered by voice - help leaves it open (and says the question's help)
         const asked = voice.ask('yesNo');
-        assert.deepEqual(voice.worker.messages.at(-1), {'type': 'context', 'id': null, 'question': 'yesNo'});
-        voice.act({'id': 'help', 'values': {}, 'source': 'voice'});
-        voice.act({'id': 'yes', 'values': {}, 'source': 'voice'});
-        assert.deepEqual(await asked, {'id': 'yes', 'values': {}, 'source': 'voice'});
-        assert.deepEqual(events, [
+        assert.equal(voice.question, 'yesNo');
+        assert.equal(voice.help(), 'You can say yes or no.');
+        assert.deepEqual(worker().messages.at(-1), {'type': 'context', 'id': null, 'question': 'yesNo'});
+        heard('help');
+        heard('yes');
+        assert.deepEqual(await asked, choice('yes'));
+        assert.deepEqual(events.filter(([type]) => type !== 'transcript'), [
             ['question', {'id': 'yesNo', 'open': true, 'answer': null}],
-            ['choice', {'id': 'help', 'values': {}, 'source': 'voice'}],
-            ['answer', {'id': 'yes', 'values': {}, 'source': 'voice', 'question': 'yesNo'}],
+            ['choice', choice('help')],
+            ['answer', {...choice('yes'), 'question': 'yesNo'}],
             ['question', {'id': 'yesNo', 'open': false, 'answer': 'yes'}]
         ]);
-        assert.deepEqual(voice.worker.messages.at(-1), {'type': 'context', 'id': null, 'question': null});
+        assert.deepEqual(worker().messages.at(-1), {'type': 'context', 'id': null, 'question': null});
 
         // From a button - and no question to answer
         const clicked = voice.ask('yesNo');
@@ -536,9 +579,9 @@ test('questions - answered, answered from a button, help, another command, and n
         // Another command closes it, without an answer
         events.length = 0;
         const other = voice.ask('yesNo');
-        voice.act({'id': 'home', 'values': {}, 'source': 'voice'});
+        heard('home');
         assert.equal(await other, null);
-        assert.deepEqual(events.map(([type]) => type), ['question', 'question', 'choice']);
+        assert.deepEqual(events.map(([type]) => type), ['question', 'transcript', 'question', 'choice']);
 
         // No answer in time - the timeout starts once the question is said
         let said = null;
@@ -574,12 +617,15 @@ test('questions - answered, answered from a button, help, another command, and n
         // An answer heard as its question closed does nothing - and doesn't close the next question
         events.length = 0;
         const next = voice.ask('toWhom');
-        voice.act({'id': 'yes', 'values': {}, 'source': 'voice'});
-        assert.equal(voice.question.id, 'toWhom');
-        voice.closeQuestion(null);
+        heard('yes');
+        assert.equal(voice.question, 'toWhom');
+        voice.cancel();
         assert.equal(await next, null);
-        voice.act({'id': 'no', 'values': {}, 'source': 'voice'});
-        assert.deepEqual(events.map(([type, detail]) => [type, detail.open]), [['question', true], ['question', false]]);
+        heard('no');
+        assert.deepEqual(
+            events.filter(([type]) => type !== 'transcript').map(([type, detail]) => [type, detail.open]),
+            [['question', true], ['question', false]]
+        );
 
         // Stopping closes the question
         const stopped = voice.ask('yesNo');
@@ -594,19 +640,19 @@ test('questions - answered, answered from a button, help, another command, and n
 test('dictation - its text, typed, a command, help, a filler, no text in time, and with a question', async () => {
     mock.timers.enable({'apis': ['setTimeout']});
     try {
-        const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        const voice = new VoiceCommands(COMMANDS);
         await start(voice);
         const events = record(voice);
-        const {messages} = voice.worker;
+        const {messages} = worker();
 
         // Its text, by voice - no timeout by default; a transcript with no dictation (a filler) leaves it open
         const dictated = voice.dictate({'commands': ['home']});
         assert.deepEqual(messages.at(-1), {'type': 'dictation', 'commands': ['home']});
         await flush();
         mock.timers.tick(60000);
-        voice.worker.send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
-        assert.notEqual(voice.dictating, null);
-        voice.worker.send({
+        worker().send({'type': 'transcript', 'text': 'hmm', 'match': null, 'acted': false, 'dictation': null, 'ms': 20});
+        assert.equal(voice.dictating, true);
+        worker().send({
             'type': 'transcript', 'text': 'why is the sky blue', 'match': null, 'acted': false, 'dictation': 'why is the sky blue',
             'seconds': 1.5, 'ms': 80
         });
@@ -620,18 +666,20 @@ test('dictation - its text, typed, a command, help, a filler, no text in time, a
         // Typed - and no dictation to give text to
         const typed = voice.dictate();
         assert.deepEqual(messages.at(-1), {'type': 'dictation', 'commands': []});
-        assert.equal(voice.dictation('hello'), true);
+        assert.equal(voice.answerDictation('hello'), true);
         assert.deepEqual(await typed, {'text': 'hello', 'source': 'click'});
-        assert.equal(voice.dictation('hello'), false);
+        assert.equal(voice.answerDictation('hello'), false);
+        assert.equal(voice.dictating, false);
 
         // Help leaves it open; another command closes it, without text
         events.length = 0;
         const commanded = voice.dictate({'commands': ['help', 'home']});
-        voice.act({'id': 'help', 'values': {}, 'source': 'voice'});
-        assert.notEqual(voice.dictating, null);
-        voice.act({'id': 'home', 'values': {}, 'source': 'voice'});
+        heard('help');
+        assert.equal(voice.dictating, true);
+        heard('home');
         assert.equal(await commanded, null);
-        assert.deepEqual(events.map(([type]) => type), ['dictation', 'choice', 'dictation', 'choice']);
+        const types = events.filter(([type]) => type !== 'transcript').map(([type]) => type);
+        assert.deepEqual(types, ['dictation', 'choice', 'dictation', 'choice']);
 
         // No text in time - the timeout starts once it's said, and restarts after the page speaks
         let said = null;
@@ -640,17 +688,17 @@ test('dictation - its text, typed, a command, help, a filler, no text in time, a
         })});
         await flush();
         mock.timers.tick(5000);
-        assert.notEqual(voice.dictating, null);
+        assert.equal(voice.dictating, true);
         said();
         await flush();
         const speech = voice.speaking('Go ahead', Promise.resolve());
         mock.timers.tick(1000);
-        assert.notEqual(voice.dictating, null);
+        assert.equal(voice.dictating, true);
         await flush();
         mock.timers.tick(250);
         await speech;
         mock.timers.tick(999);
-        assert.notEqual(voice.dictating, null);
+        assert.equal(voice.dictating, true);
         mock.timers.tick(1);
         assert.equal(await timed, null);
 
@@ -680,17 +728,17 @@ test('speaking - barge-in, or the microphone held; a question waits until she is
     mock.timers.enable({'apis': ['setTimeout']});
     try {
         // Before the worker - nothing to tell it
-        const quiet = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        const quiet = new VoiceCommands(COMMANDS);
         quiet.setContext('home');
         const spoken = quiet.speaking('Hello', Promise.resolve());
         await flush();
         mock.timers.tick(250);
         await spoken;
-        assert.equal(quiet.speech, null);
+        assert.equal(browser.workers.length, 0);
 
-        const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        const voice = new VoiceCommands(COMMANDS);
         await start(voice);
-        const {messages} = voice.worker;
+        const {messages} = worker();
         messages.length = 0;
 
         // Barge-in - her words, until 250 ms after she's done
@@ -749,18 +797,18 @@ test('speaking - barge-in, or the microphone held; a question waits until she is
         ]);
 
         // Speaking as it loads - the worker is told
-        const late = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+        const late = new VoiceCommands(COMMANDS);
         let lateDone = null;
         const lateSpeech = late.speaking('Hello there', new Promise((resolve) => {
             lateDone = resolve;
         }));
         late.load();
-        assert.deepEqual(late.worker.messages.at(-1), {'type': 'saying', 'text': 'Hello there'});
+        assert.deepEqual(worker().messages.at(-1), {'type': 'saying', 'text': 'Hello there'});
         lateDone();
         await flush();
         mock.timers.tick(250);
         await lateSpeech;
-        assert.deepEqual(late.worker.messages.at(-1), {'type': 'saying', 'text': null});
+        assert.deepEqual(worker().messages.at(-1), {'type': 'saying', 'text': null});
     } finally {
         mock.timers.reset();
     }

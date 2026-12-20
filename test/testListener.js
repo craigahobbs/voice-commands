@@ -4,23 +4,25 @@
 import {CommandChooser, spokenHelp} from '../lib/chooser.js';
 import {Listener} from '../lib/listener.js';
 import assert from 'node:assert/strict';
-import compiled from '../lib/commands.js';
+import compiled from '../demo/commands.js';
 import {test} from 'node:test';
 
 
 // Listen to 20 ms frames whose detector states are given (a fake detector), with a fake hearer that hears text (and, as
-// free speech, the free text - the text by default)
-function listen(states, text, {said = null, context = null, question = null, dictation = null, free = text} = {}) {
+// general speech, the free text - the text by default)
+function listen(states, text, {said = null, context = null, question = null, dictation = null, free = text, stopCommands} = {}) {
     const messages = [];
     const heard = [];
     const hearer = {
-        'transcribe': (audio) => {
+        'transcribe': (audio, {expected = true} = {}) => {
+            if (!expected) {
+                return free;
+            }
             heard.push(audio.length);
             return text;
-        },
-        'dictate': () => free
+        }
     };
-    const listener = new Listener(hearer, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
+    const listener = new Listener(hearer, new CommandChooser(compiled), {stopCommands, 'post': (message) => messages.push(message)});
     listener.chooser.setContext(context, question);
     listener.dictate(dictation);
     const queue = [...states];
@@ -59,6 +61,24 @@ test('while the page speaks, its words are taken out, and only an exact match of
     assert.equal(messages[1].commandWords, 0);
     assert.equal(listen(['start', 'end'], 'shall i send it', options).messages[1].acted, false);
 });
+
+test('a stop command acts on all that was heard over the page\'s speech, even when the page says its words', () => {
+    const options = {'said': 'You can say cancel it.', 'context': 'transfer'};
+    const transcript = (text, stopCommands) => listen(['start', 'end'], text, {...options, stopCommands}).messages[1];
+    const plain = transcript('cancel it');
+    assert.equal(plain.echo, 'cancel it');
+    assert.equal(plain.acted, false);
+    const stop = transcript('cancel it', ['cancelTransfer']);
+    assert.deepEqual(stop.match, {'id': 'cancelTransfer', 'exact': true, 'values': {}});
+    assert.equal(stop.acted, true);
+
+    // Not all of what was heard - her own words, too
+    assert.equal(transcript('say cancel it', ['cancelTransfer']).acted, false);
+
+    // Another command doesn't
+    assert.equal(transcript('cancel it', ['stopListening']).acted, false);
+});
+
 
 test('how many words begin like a command\'s phrase', () => {
     const chooser = new CommandChooser(compiled);
@@ -158,7 +178,7 @@ test('in dictation, speech is free text - but its commands act on an exact match
     const tree = {
         'commands': [{'id': 'stop', 'parent': null, 'exact': '^stop $', 'loose': '^(?:\\S+ ){0,3}stop $'}], 'expect': {'pairs': []}
     };
-    const looseHearer = {'transcribe': () => 'please just stop', 'dictate': () => 'please just stop'};
+    const looseHearer = {'transcribe': () => 'please just stop'};
     const looseListener = new Listener(looseHearer, new CommandChooser(tree), {'post': (message) => messages.push(message)});
     looseListener.dictate(['stop']);
     const queue = ['start', 'end'];
@@ -200,11 +220,12 @@ test('in dictation, speech is heard when it pauses as long as a command\'s end -
     const messages = [];
     const heard = [];
     const hearer = {
-        'transcribe': (audio) => {
-            heard.push(audio);
+        'transcribe': (audio, {expected = true} = {}) => {
+            if (expected) {
+                heard.push(audio);
+            }
             return 'tell me a story';
-        },
-        'dictate': () => 'tell me a story'
+        }
     };
     const listener = new Listener(hearer, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
     listener.dictate([]);

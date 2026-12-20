@@ -3,6 +3,6 @@
 /Makefile.base
 /jsdoc.json
 /package-lock.json
-/lib/commands.js
+/demo/commands.js
 .DS_Store
 __pycache__/

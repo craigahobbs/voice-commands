@@ -2,24 +2,22 @@
 // (speech synthesis in the page).
 //
 //   <script type="module">
-//   import {main} from './lib/app.js';
+//   import {main} from './app.js';
 //   main(window);
 //   </script>
 //
-// Importing it does nothing; main(window) runs the demo in the window's page (index.html). Voice (lib/voice.js's
+// Importing it does nothing; main(window) runs the demo in the window's page (index.html). Voice (voice-commands'
 // VoiceCommands) and speak (PicoVox's) are the voice commands and the speech - for the tests.
-import {Responses} from './responses.js';
-import {VoiceCommands} from './voice.js';
+import {Responses, VoiceCommands} from 'voice-commands';
 import commands from './commands.js';
 import {speak as picovoxSpeak} from 'picovox';
-import responsesModel from '../responses.json' with {'type': 'json'};
-import {spokenHelp} from './chooser.js';
+import responsesModel from './responses.json' with {'type': 'json'};
 
 
 export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {}) {
     const {document, location, localStorage, navigator, sessionStorage} = window;
     const params = new URLSearchParams(location.search);
-    const voice = new Voice({'commandsUrl': 'lib/commands.js', 'echoCancellation': params.get('echoCancellation') !== 'off'});
+    const voice = new Voice(commands, {'echoCancellation': params.get('echoCancellation') !== 'off'});
     const state = {
         'signedIn': sessionStorage.getItem('signedIn') === 'yes', 'filter': 'all', 'notice': null, 'amount': null, 'payee': null,
         'intro': localStorage.getItem('voiceIntro') !== 'off', 'short': localStorage.getItem('voiceReplies') === 'short', 'weather': null
@@ -146,12 +144,12 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
         document.getElementById('account').textContent = state.signedIn ? 'Signed in (demo)' : 'Not signed in';
         document.getElementById('signin')?.addEventListener('click', () => signIn());
         document.getElementById('cancel-transfer')?.addEventListener('click', () => {
-            voice.closeQuestion(null);
+            voice.cancel();
             actions.cancelTransfer();
         });
         document.getElementById('send-transfer')?.addEventListener('click', () => {
-            if (voice.question?.id !== 'yesNo' || !voice.answer('yes')) {
-                voice.closeQuestion(null);
+            if (voice.question !== 'yesNo' || !voice.answer('yes')) {
+                voice.cancel();
                 const said = sendTransfer();
                 if (said !== null) {
                     say(said);
@@ -238,9 +236,7 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
         },
         'settings': () => go('settings'),
         // What you can say now - on this page, to an open question (help leaves it open), and anywhere
-        'help': () => spokenHelp(commands, {
-            'context': route().page, 'question': voice.question?.id ?? null, 'unavailable': [state.signedIn ? 'signIn' : 'signOut']
-        }),
+        'help': () => voice.help({'unavailable': [state.signedIn ? 'signIn' : 'signOut']}),
         'signIn': () => (route().page === 'signin' ? signIn() : go('signin')),
         'signOut': () => {
             state.signedIn = false;
@@ -550,7 +546,6 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
 
     // The voice panel
     const status = document.getElementById('voice-status');
-    const pct = (value) => `${Math.round(100 * value)}%`;
 
     // Turn on voice commands, and introduce the site's voice
     async function turnOn() {
@@ -600,21 +595,13 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
         voice.stop();
         voice.start();
     });
-    voice.addEventListener('progress', ({detail}) => {
-        const total = detail.total ? ` of ${(detail.total / 1e6).toFixed(1)}` : '';
-        status.textContent = `Loading the speech model: ${(detail.loaded / 1e6).toFixed(1)}${total} MB`;
-        showAssistant('loading', detail.total ? `Loading ${pct(detail.loaded / detail.total)}` : 'Loading');
-    });
     let levels = 0;
     if (params.has('debug')) {
         window.voice = voice;
     }
     voice.addEventListener('level', ({detail}) => {
         if (params.has('debug') && levels++ % 20 === 0) {
-            log.push({
-                'event': 'level', 'level': Math.round(detail.level), 'speaking': detail.speaking, 'audio': voice.audio?.context.state,
-                'rate': voice.audio?.context.sampleRate
-            });
+            log.push({'event': 'level', 'level': Math.round(detail.level), 'speaking': detail.speaking});
         }
         const level = document.getElementById('voice-level');
         level.style.width = `${Math.max(0, Math.min(100, (detail.level + 70) * 1.6))}%`;
@@ -687,7 +674,7 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
 
     window.addEventListener('hashchange', () => {
         if (location.hash !== goingTo) {
-            voice.closeQuestion(null);
+            voice.cancel();
         }
         goingTo = null;
         render();

@@ -3,7 +3,7 @@
 // hears them, and matched.
 //
 // usage: node tools/validate.js <cases.json> [options]
-//   --commands=<commands.json>  the match model (default commands.json); repeat it to compare models
+//   --commands=<commands.json>  the match model (default demo/commands.json); repeat it to compare models
 //   --voices=quick|all|<name>,...  the voices (default quick - 8 accents; all - 28)
 //   --text  text checks only (no audio - fast)
 //   --min-correct=0.9  pass when commands are acted on correctly at least this often ...
@@ -33,7 +33,7 @@ const option = (name, value) => args.filter((arg) => arg.startsWith(`--${name}=`
 const casesPath = args.find((arg) => !arg.startsWith('--'));
 const commandsPaths = args.filter((arg) => arg.startsWith('--commands=')).map((arg) => arg.slice(11));
 if (commandsPaths.length === 0) {
-    commandsPaths.push(`${root}commands.json`);
+    commandsPaths.push(`${root}demo/commands.json`);
 }
 const voicesOption = option('voices', 'quick');
 const voices = voicesOption === 'quick' ? QUICK_VOICES : voicesOption === 'all' ? VOICES
@@ -76,10 +76,8 @@ function score(model, item, heard = null) {
 // phrases
 if (worker !== null) {
     const [index, count] = worker.split('/').map(Number);
-    const picohear = `${root}node_modules/picohear/model/`;
-    const [network, words] = ['picohear.safetensors', 'words.bin'].map((name) => new Uint8Array(readFileSync(`${picohear}${name}`)));
     for (const model of models) {
-        model.hearer = new PicoHear(network, words);
+        model.hearer = new PicoHear();
         model.hearer.expect(model.compiled.expect);
     }
     let seed = 1;

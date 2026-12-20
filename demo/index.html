@@ -66,9 +66,13 @@
             </div>
         </aside>
     </div>
-    <script type="importmap">{"imports": {"picovox": "./node_modules/picovox/lib/index.js"}}</script>
+    <script type="importmap">{"imports": {
+        "picohear": "../node_modules/picohear/lib/index.js",
+        "picovox": "../node_modules/picovox/lib/index.js",
+        "voice-commands": "../lib/index.js"
+    }}</script>
     <script type="module">
-        import {main} from './lib/app.js';
+        import {main} from './app.js';
         main(window);
     </script>
 </body>

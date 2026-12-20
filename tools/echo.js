@@ -9,14 +9,13 @@
 // - answers over her: an answer that starts 60% of the way through her question, as she ends, or after - the first
 //   action should be the answer
 import {CommandChooser, spokenHelp} from '../lib/chooser.js';
+import {PicoHear, Resampler} from 'picohear';
 import {QUICK_VOICES, VOICES} from './voices.js';
 import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
 import {Listener} from '../lib/listener.js';
-import {PicoHear} from 'picohear';
-import {Resampler} from '../lib/audio.js';
 import {availableParallelism} from 'node:os';
-import compiled from '../lib/commands.js';
+import compiled from '../demo/commands.js';
 import {createHash} from 'node:crypto';
 import process from 'node:process';
 import {readWav} from './wav.js';
@@ -65,7 +64,7 @@ const QUESTION_OF = {
     'offerHelp': 'yesNo', 'frustration': 'yesNo', 'howMuch': 'howMuch', 'toWhom': 'toWhom',
     'sendIt': 'yesNo', 'transferTo': 'yesNo', 'transferToSavings': 'yesNo'
 };
-const responsesModel = JSON.parse(readFileSync(`${root}responses.json`, 'utf8'));
+const responsesModel = JSON.parse(readFileSync(`${root}demo/responses.json`, 'utf8'));
 const responseTexts = [responsesModel.responses, ...Object.values(responsesModel.styles ?? {}).map((style) => style.responses)]
     .flatMap((responses) => Object.entries(responses).flatMap(([key, value]) => [value].flat().map((text) => ({key, text}))))
     .map(({key, text}) => ({key, 'text': text.replace(/\{(\w+)\}/g, (match, name) => VALUES[name] ?? name)}));
@@ -94,8 +93,7 @@ const runs = [
 // A worker process: run its share, writing JSON lines
 if (worker !== null) {
     const [index, count] = worker.split('/').map(Number);
-    const picohear = `${root}node_modules/picohear/model/`;
-    const hearer = new PicoHear(...['picohear.safetensors', 'words.bin'].map((name) => new Uint8Array(readFileSync(`${picohear}${name}`))));
+    const hearer = new PicoHear();
     hearer.expect(compiled.expect);
     const chooser = new CommandChooser(compiled);
     let seed = 1;

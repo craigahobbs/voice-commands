@@ -1,4 +1,4 @@
-// Tests of lib/responses.js, and of the demo's responses (responses.json and the keys lib/app.js says)
+// Tests of lib/responses.js, and of the demo's responses (demo/responses.json and the keys demo/app.js says)
 // usage: node --test test/testResponses.js
 import {Responses, checkResponses} from '../lib/responses.js';
 import {styles as speechStyles, voices} from 'picovox';
@@ -147,7 +147,7 @@ test('the check', () => {
 
 
 // The demo's responses
-const demo = JSON.parse(readFileSync(`${root}responses.json`, 'utf8'));
+const demo = JSON.parse(readFileSync(`${root}demo/responses.json`, 'utf8'));
 
 test('the demo\'s responses check', () => {
     assert.deepEqual(checkResponses(demo), []);
@@ -179,7 +179,7 @@ test('the demo\'s speech options are PicoVox\'s', () => {
 });
 
 test('the demo says each response, and only those', () => {
-    const app = readFileSync(`${root}lib/app.js`, 'utf8');
+    const app = readFileSync(`${root}demo/app.js`, 'utf8');
     // reply('key' and reply(condition ? 'key' : 'key'
     const replies = [...app.matchAll(/reply\(\s*'(\w+)'/g), ...app.matchAll(/reply\([^()]*?\?\s*'(\w+)'\s*:\s*'(\w+)'/g)];
     const said = new Set(replies.flatMap((match) => match.slice(1)));

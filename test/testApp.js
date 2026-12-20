@@ -1,29 +1,32 @@
-// Tests of the Demo Bank demo (lib/app.js) - in jsdom with the demo's page (index.html), voice commands without a
+// Tests of the Demo Bank demo (demo/app.js) - in jsdom with the demo's page (demo/index.html), voice commands without a
 // microphone (lib/voice.js's VoiceCommands, its questions real), a fake speaker, and a fake weather service
 // usage: node --test test/testApp.js
 import {after, afterEach, before, beforeEach, mock, test} from 'node:test';
 import {JSDOM} from 'jsdom';
 import {VoiceCommands} from '../lib/voice.js';
 import assert from 'node:assert/strict';
-import commands from '../lib/commands.js';
-import {main} from '../lib/app.js';
+import commands from '../demo/commands.js';
+import {main} from '../demo/app.js';
 import {readFileSync} from 'node:fs';
 import {setImmediate} from 'node:timers/promises';
 
 
 // The demo's page, without its scripts
-const HTML = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
+const HTML = readFileSync(new URL('../demo/index.html', import.meta.url), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
 
 // 9 AM on a day without a dated reply style
 const NOW = new Date(2026, 2, 10, 9).getTime();
 
 
-// Voice commands without a microphone - it starts listening at once (or fails, with FakeVoice.fail), and the commands'
-// questions are the compiled commands'
+// Each command's parent - an answer's is a question, not a command
+const PARENTS = new Map(commands.commands.map(({id, parent}) => [id, parent]));
+
+// Voice commands without a microphone - it starts listening at once (or fails, with FakeVoice.fail), and its questions are
+// real; act chooses a command (or answers the open question) as one heard does
 class FakeVoice extends VoiceCommands {
-    constructor(options) {
-        super(options);
-        this.parents = new Map(commands.commands.map(({id, parent}) => [id, parent]));
+    constructor(compiled, options) {
+        super(compiled, options);
+        this.fakeListening = false;
         this.contexts = [];
         this.starts = 0;
         FakeVoice.last = this;
@@ -33,15 +36,46 @@ class FakeVoice extends VoiceCommands {
         return Promise.resolve(FakeVoice.devices);
     }
 
+    get listening() {
+        return this.fakeListening;
+    }
+
+    set listening(value) {
+        this.fakeListening = value;
+    }
+
+    emit(type, detail = {}) {
+        this.dispatchEvent(new CustomEvent(type, {detail}));
+    }
+
     start() {
         this.starts += 1;
         if (FakeVoice.fail) {
-            this.emit('error', {'message': 'Permission denied'});
+            this.emit('error', {'code': 'denied', 'message': 'Permission denied'});
         } else {
             this.listening = true;
             this.emit('state', {'state': 'listening', 'message': 'Listening to Desk Mic', 'microphone': 'Desk Mic', 'deviceId': 'desk'});
         }
         return Promise.resolve();
+    }
+
+    stop() {
+        this.listening = false;
+        super.stop();
+    }
+
+    act({id, values}) {
+        const parent = PARENTS.get(id) ?? null;
+        if (parent !== null && !PARENTS.has(parent)) {
+            if (parent === this.question) {
+                this.answer(id, values);
+            }
+        } else {
+            if (id !== 'help') {
+                this.cancel();
+            }
+            this.emit('choice', {id, values, 'source': 'voice'});
+        }
     }
 
     setContext(id) {
@@ -239,13 +273,13 @@ test('a transfer - asked how much and to whom, confirmed, and sent', async () =>
     const app = demo({'session': {'signedIn': 'yes'}});
     await act(app, 'transfer');
     assert.equal(app.window.location.hash, '#/transfer');
-    assert.equal(app.voice.question.id, 'howMuch');
+    assert.equal(app.voice.question, 'howMuch');
     assert.equal(app.element('send-transfer').disabled, true);
     await act(app, 'amountAnswer', {'amount': 20});
-    assert.equal(app.voice.question.id, 'toWhom');
+    assert.equal(app.voice.question, 'toWhom');
     assert.match(app.element('page').textContent, /\$20\.00/);
     await act(app, 'payeeAnswer', {'payee': 'Dad'});
-    assert.equal(app.voice.question.id, 'yesNo');
+    assert.equal(app.voice.question, 'yesNo');
     await act(app, 'yes');
     assert.equal(app.window.location.hash, '#/balance');
     assert.match(app.element('page').textContent, /Sent \$20\.00 to Dad - a demo, so no money moved\./);
@@ -270,7 +304,7 @@ test('a transfer - to savings, changed, not sent, then sent and canceled from th
     await act(app, 'transfer', {'payee': 'Mom'});
     assert.match(app.element('page').textContent, /\$60\.00/);
     assert.match(app.element('page').textContent, /Mom/);
-    assert.equal(app.voice.question.id, 'yesNo');
+    assert.equal(app.voice.question, 'yesNo');
 
     // Send, with the question open - its answer; then with none
     app.element('send-transfer').click();
@@ -307,7 +341,7 @@ test('a transfer - signed out, unanswered, and nothing to send', async () => {
     for (const [values, question] of [[{}, 'howMuch'], [{'amount': 5}, 'toWhom'], [{'amount': 5, 'payee': 'Mom'}, 'yesNo']]) {
         const app = demo({'session': {'signedIn': 'yes'}});
         await act(app, 'transfer', values);
-        assert.equal(app.voice.question.id, question);
+        assert.equal(app.voice.question, question);
         await finishSpeaking(app);
         mock.timers.tick(8000);
         await flush();
@@ -330,7 +364,7 @@ test('help, and an open question - help leaves it open', async () => {
     await act(app, 'transfer');
     await act(app, 'help');
     assert.equal(app.said().at(-1), 'You can say an amount, like 50 dollars, or cancel the transfer.');
-    assert.equal(app.voice.question.id, 'howMuch');
+    assert.equal(app.voice.question, 'howMuch');
 });
 
 
@@ -418,7 +452,7 @@ test('near misses - after three, help is offered; declined, not again this visit
     heard(app, nearMiss);
     heard(app, nearMiss);
     await flush();
-    assert.equal(app.voice.question.id, 'yesNo');
+    assert.equal(app.voice.question, 'yesNo');
     heard(app, nearMiss);
     assert.equal(app.log.filter((entry) => entry.event === 'nearMiss').length, 6);
     await act(app, 'yes');
@@ -536,12 +570,8 @@ test('the microphones - shown once listening, and chosen', async () => {
 
 test('loading, levels, and speech', () => {
     const app = demo({'url': 'https://bank.test/?debug'});
-    app.voice.emit('progress', {'loaded': 500000, 'total': 2000000});
-    assert.equal(app.element('voice-status').textContent, 'Loading the speech model: 0.5 of 2.0 MB');
-    assert.equal(app.element('assistant-label').textContent, 'Loading 25%');
-    app.voice.emit('progress', {'loaded': 1500000, 'total': 0});
-    assert.equal(app.element('voice-status').textContent, 'Loading the speech model: 1.5 MB');
-    assert.equal(app.element('assistant-label').textContent, 'Loading');
+    app.voice.emit('state', {'state': 'loading', 'message': 'Loading the speech model'});
+    assert.equal(app.element('assistant-label').textContent, 'Starting');
 
     // Speech starts - only listening becomes hearing; the levels, logged now and then with ?debug
     app.voice.emit('speech');
@@ -550,7 +580,6 @@ test('loading, levels, and speech', () => {
     app.voice.emit('speech');
     assert.equal(app.element('assistant').dataset.state, 'hearing');
     assert.equal(app.element('heard').textContent, 'Listening…');
-    app.voice.audio = {'context': {'state': 'running', 'sampleRate': 48000}};
     for (let ix = 0; ix < 21; ix++) {
         app.voice.emit('level', {'level': -30, 'noise': -60, 'speaking': true});
     }
@@ -562,8 +591,8 @@ test('loading, levels, and speech', () => {
     assert.equal(app.element('voice-level').style.width, '0%');
     assert.equal(app.element('voice-noise').textContent, 'level -200 dB, noise floor -60 dB');
     assert.deepEqual(app.log.filter((entry) => entry.event === 'level'), [
-        {'event': 'level', 'level': -30, 'speaking': true, 'audio': 'running', 'rate': 48000},
-        {'event': 'level', 'level': -30, 'speaking': true, 'audio': 'running', 'rate': 48000}
+        {'event': 'level', 'level': -30, 'speaking': true},
+        {'event': 'level', 'level': -30, 'speaking': true}
     ]);
 
     // Without ?debug, levels aren't logged
@@ -670,7 +699,7 @@ test('the advanced panel and barge-in - remembered', () => {
 test('going to another page yourself closes the question', async () => {
     const app = demo({'session': {'signedIn': 'yes'}});
     await act(app, 'transfer');
-    assert.equal(app.voice.question.id, 'howMuch');
+    assert.equal(app.voice.question, 'howMuch');
     app.window.location.hash = '#/home';
     await flush();
     assert.equal(app.voice.question, null);

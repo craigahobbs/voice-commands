@@ -2,7 +2,7 @@
 // usage: node --test test/testChooser.js
 import {CommandChooser, isFiller, normalizeText} from '../lib/chooser.js';
 import assert from 'node:assert/strict';
-import compiled from '../lib/commands.js';
+import compiled from '../demo/commands.js';
 import {test} from 'node:test';
 
 

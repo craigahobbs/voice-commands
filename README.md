@@ -20,7 +20,7 @@ the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for you
 make run
 ```
 
-Open http://localhost:8000 and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
+Open http://localhost:8000/demo/ and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
 the network too (`BIND=127.0.0.1` for this computer only), so another device can load the page at the computer's
 address - but not listen. For that, use HTTPS:
 
@@ -29,18 +29,18 @@ make run-https
 ```
 
 It makes a self-signed certificate for the computer's network address (`build/https/`), and serves at
-https://192.168.1.66:8443/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
+https://192.168.1.66:8443/demo/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
 once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit this website".
 
-`make run` compiles `commands.json` to `lib/commands.js`, and installs PicoHear and PicoVox (`npm install`). You need
+`make run` compiles the demo's `demo/commands.json` to `demo/commands.js`, and installs PicoHear and PicoVox
+(`npm install`). You need
 Node.js 22 or later and Python 3 (for `http.server`). Until PicoHear is published, it comes from a checkout beside this
 one (`../picohear`); npm copies it into `node_modules` (`install-links`, in `.npmrc`), so the directory has no links,
 and make copies it again when it changes.
 
-To publish the site, run `make app`, then upload `build/app/` to any static host: the page, the app (`lib/`), and
-PicoHear and PicoVox (in `node_modules/`, as the page imports them). The generated files are not in git. The page
-loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/picohear/model/` - 1.4 MB with brotli,
-1.5 MB with gzip.
+To publish the site, run `make app`, then upload `build/app/` to any static host: the demo (`demo/`), the library
+(`lib/`), and PicoHear and PicoVox (in `node_modules/`, as the page's import map has them). The generated files are not
+in git. PicoHear's model is in its code - a 2.8 MB module, 1.7 MB with brotli or gzip.
 
 
 ## How it works
@@ -51,7 +51,7 @@ loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/
   5% of the utterance's length.
 - **Expected phrases.** `tools/compileCommands.js` expands the phrase patterns into the site's expected phrases - its
   commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
-  phrase model (`lib/commands.js`): each word's phones (PicoVox's pronunciation), and how often each word follows
+  phrase model (the compiled commands module): each word's phones (PicoVox's pronunciation), and how often each word follows
   another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
   suffix's first ("help please"), less often than the command ends. The recognizer mixes it into its language model,
   so a command's words are heard more readily than others; a word that is only in the patterns (a name) is added to
@@ -68,9 +68,9 @@ loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/
 - **Spoken replies.** The demo says what it does, in the response styles on now (see below). Its own words are taken
   out of what's heard over it (see Talking over her) - keep replies short: a person waits for one to end, and what
   they say over it is heard less well.
-- **Dictation** (`lib/hearing.js`). A page can also take free speech - a message, say (see Dictation below). The
-  recognizer then hears the utterance a second time with its general language model alone, without the site's
-  phrases: the network runs once, and its two decoders - one favoring the site's phrases, one not - each find words.
+- **Dictation** (`lib/listener.js`). A page can also take free speech - a message, say (see Dictation below). The
+  recognizer then hears the utterance a second time as general speech, without the site's phrases: PicoHear keeps the
+  network's last pass, so only its decoder runs again.
 
 
 ## Define commands
@@ -140,10 +140,17 @@ make commands
 
 ## Use it in a page
 
-```js
-import {VoiceCommands} from './lib/voice.js';
+Compile the site's `commands.json` (see Define commands) to a module - code the page imports, as PicoHear's model is:
 
-const voice = new VoiceCommands({'commandsUrl': 'lib/commands.js'});
+```sh
+npx voice-commands-compile commands.json commands.js
+```
+
+```js
+import {VoiceCommands} from 'voice-commands';
+import commands from './commands.js';
+
+const voice = new VoiceCommands(commands);
 voice.addEventListener('transcript', ({detail}) => console.log(detail.text, detail.match));  // every utterance
 voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
 voice.setContext('transactions');  // the current page's command ID
@@ -152,19 +159,29 @@ button.onclick = () => voice.start();  // from a click, for microphone permissio
 ```
 
 A `choice` is the command the transcript matches (`source: "voice"`). `VoiceCommands.microphones()` and the
-`deviceId` property choose the microphone; if it disconnects, listening stops with an `error` event.
+`deviceId` option (and property) choose the microphone. `voice.help()` says what can be said now - the open question's
+answers, the page's commands, then the rest. `voice.stop()` stops listening; `voice.cancel()` closes an open question
+or dictation (null).
 
-**In another site.** The library is `lib/` without the demo (`app.js`) and its compiled commands: `audio.js`,
-`capture.js`, `chooser.js`, `hearing.js`, `listener.js`, `responses.js`, `voice.js`, and `worker.js`. Compile the
-site's own `commands.json` with `tools/compileCommands.js`. PicoHear is beside the library by default
-(`../node_modules/picohear/` - its `lib/` and `model/`); a site that serves it elsewhere gives its URLs:
+**Errors.** An `error` event has a `code` and a `message`: a start that fails - `insecure` (the microphone needs HTTPS
+or localhost), `denied` (no permission), `microphone` (none, or it failed), or `load` (the worker or PicoHear didn't
+load) - and the next start tries again; a microphone that `disconnected` (listening stops) or went silent (`muted`); and
+an error hearing (`worker`).
 
-```js
-const voice = new VoiceCommands({
-    'commandsUrl': 'voice/commands.js', 'picohearUrl': '/picohear/lib/index.js',
-    'modelUrl': '/picohear/model/picohear.safetensors', 'wordsUrl': '/picohear/model/words.bin'
-});
+**Without a bundler**, the page's import map names the packages - and the worker, which has no import map, imports
+PicoHear by the URL the page's map gives it (a bundler resolves it instead):
+
+```html
+<script type="importmap">
+{"imports": {
+    "picohear": "./node_modules/picohear/lib/index.js",
+    "picovox": "./node_modules/picovox/lib/index.js",
+    "voice-commands": "./node_modules/voice-commands/lib/index.js"
+}}
+</script>
 ```
+
+The package exports `VoiceCommands`, `Responses` (spoken responses with styles - see below), and `spokenHelp`.
 
 ## Dictation
 
@@ -186,7 +203,7 @@ make every sentence sound like a command. While dictation is open:
 - it has no timeout unless it's given one (`timeout`, after the `after` promise settles, as a question's);
 - it and a question are never open together - each closes the other - and it closes when listening stops (null).
 
-`voice.dictation(text)` gives it typed text. Each transcript has the dictated text (`dictation`, null if none), and the
+`voice.answerDictation(text)` gives it typed text. Each transcript has the dictated text (`dictation`, null if none), and the
 `dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 19% word
 error on people reading books - so show the text, and let the person fix it, where it matters.
 
@@ -263,6 +280,11 @@ correct at -30 dB, and 7% cut her off. In a quiet room (`--noise=-75`: the table
 once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
 with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
 the page speaks.
+
+**"Stop" over her.** Her own words are taken out of what's heard over her - so "stop" said over help that says "you can
+say stop" would be nothing. The `stopCommands` option lists the commands that stop her: said over her, they act on an
+exact match of all that was heard, even when she says their words. Her own echo can act, too, so list only commands
+that do no harm when they act - stopping her.
 
 ## The demo's voice button
 
@@ -377,14 +399,14 @@ Voice commands is developed using [javascript-build](https://github.com/craigaho
 make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 ```
 
-- **`make test`** - the unit tests (`test/`, in jsdom for the demo): the demo, the page API, the worker, hearing,
-  listening, dictation, matching, barge-in's echo removal, audio, the responses (and that the demo says every response
-  and no others), and the command compiler.
+- **`make test`** - the unit tests (`test/`, in jsdom for the demo): the demo, the page API, the worker, listening,
+  dictation, matching, barge-in's echo removal, audio, the responses (and that the demo says every response and no
+  others), and the command compiler.
 - **`node tools/validate.js <cases.json>`** - validates a match model: static checks, the text matcher, then the
   cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
   what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
 - **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see above).
-- **`make validate`** - validates the demo's match model with its dev cases (`test/bank-dev.json`), 8 voices: it
+- **`make validate`** - validates the demo's match model (`demo/commands.json`) with its dev cases (`test/bank-dev.json`), 8 voices: it
   passes with 90% correct and at most 1% of the "none" cases acted (92% and none, about five minutes).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
@@ -395,18 +417,18 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 
 ## Files
 
-- `index.html`, `lib/app.js`, `style.css` - the demo site (`main(window)`)
-- `commands.json` - the demo site's choice model and match model
-- `responses.json` - the demo site's responses and styles
+- `demo/` - the demo site: `index.html`, `app.js` (`main(window)`), `style.css`, `commands.json` (its choice model and
+  match model), and `responses.json` (its responses and styles)
+- `lib/index.js` - the package's exports
 - `lib/voice.js` - the page API (`VoiceCommands`)
 - `lib/responses.js` - spoken responses, with styles (`Responses`)
 - `lib/worker.js` - the worker: PicoHear, and the microphone's audio
-- `lib/hearing.js` - hearing: PicoHear's network, and its decoders for commands and dictation
 - `lib/listener.js` - listening: voice detection, hearing, matching, dictation, and her echo
 - `lib/capture.js` - the microphone audio worklet
 - `lib/chooser.js` - matching, and her echo's removal
-- `lib/audio.js` - resampler and voice detector
-- `tools/compileCommands.js` - the command compiler: the regular expressions, and the expected phrases
+- `lib/audio.js` - the voice detector
+- `tools/compileCommands.js` - the command compiler (`voice-commands-compile`): the regular expressions, and the
+  expected phrases
 - `tools/validate.js`, `tools/echo.js`, `tools/browserTest.js` - the validator, the echo measurement, and the browser
   test (with `tools/voices.js`, `tools/wav.js`, and `tools/makeSession.py`)
 - `tools/serveHttps.py` - `make run-https`'s server
