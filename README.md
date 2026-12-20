@@ -59,7 +59,8 @@ loads PicoHear's network (1.0 MB) and its word file (0.9 MB) from `node_modules/
 - **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
   from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
   values: `{amount: 500, payee: "Mom"}`.
-- **Context.** Commands under a page's command are active only on that page. Only the active commands match.
+- **Context.** Commands under a page's command are active only on that page (and the pages under it). Only the active
+  commands match.
 - **Help** (`spokenHelp` in `lib/chooser.js`). What can be said now, as a sentence - from each command's and
   question's `help`: an open question's answers, then the page's commands, then the top-level ones.
 - **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
@@ -108,6 +109,11 @@ patterns.
 
 **Help.** A command's `help` is what spoken help says of it, after "you can" - "check your balance". Give it to the
 commands worth mentioning; the others (thanks, a greeting) aren't. A command with the ID `help` is the site's help.
+
+**Pages.** A page's commands are the children of its command (`voice.setContext(id)`), and the children of the commands
+above it - a page under another has that page's commands, too. A command with child commands and no phrases is a page
+that isn't said: its children are active only there, without another page's commands (a page reached from a list, say,
+without the list's "open item 3").
 
 **Questions.** A site's questions go in `questions`, each with its answers - commands that are active only while the
 page asks that question (see Conversations below):

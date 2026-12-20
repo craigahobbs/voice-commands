@@ -22,7 +22,9 @@
 // [{id, description, help, answers: [{id, description, examples, phrases}]}]}. Prefixes and suffixes are optional around
 // every command phrase ("please", "for me") - but not answers, which are replies ("yes please" is an answer's phrase).
 // A command's or question's help is what spoken help says of it, after "you can" ("check your balance", "say yes or
-// no" - lib/chooser.js's spokenHelp); those without it aren't mentioned.
+// no" - lib/chooser.js's spokenHelp); those without it aren't mentioned. A command with child commands and no examples
+// or phrases is a page that isn't said - a context for its children (a page reached from another, without that page's
+// commands): its regular expression never matches.
 
 import {readFileSync, writeFileSync} from 'node:fs';
 import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
@@ -286,7 +288,7 @@ export function compileCommands(tree) {
                 help[node.id] = node.help;
             }
             const patterns = [...(node.examples ?? []), ...(node.phrases ?? [])];
-            if (patterns.length === 0) {
+            if (patterns.length === 0 && (node.commands ?? []).length === 0) {
                 throw new Error(`Command "${node.id}" has no examples or phrases`);
             }
             commands.push({'id': node.id, parent, 'examples': node.examples ?? [], patterns, answer});
@@ -376,8 +378,8 @@ export function compileCommands(tree) {
 
     return {
         'commands': commands.map(({id, parent, examples, patterns, answer}) => {
-            const exact = textRegex(patterns, false, answer);
-            const loose = textRegex(patterns, true, answer);
+            const exact = patterns.length > 0 ? textRegex(patterns, false, answer) : '(?!)';
+            const loose = patterns.length > 0 ? textRegex(patterns, true, answer) : exact;
             return {
                 id,
                 parent,

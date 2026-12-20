@@ -1,11 +1,11 @@
 // Tests of the command compiler (tools/compileCommands.js) - phrase patterns, the compiled commands' regular expressions
 // and expected phrases, its errors, and its command line - and of the validator's helpers (tools/voices.js, tools/wav.js)
 // usage: node --test test/testCompileCommands.js
+import {CommandChooser, spokenHelp} from '../lib/chooser.js';
 import {QUICK_VOICES, VOICES} from '../tools/voices.js';
 import {compileCommands, expandPhrase, parsePattern, writeCommands} from '../tools/compileCommands.js';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {Buffer} from 'node:buffer';
-import {CommandChooser} from '../lib/chooser.js';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
@@ -130,11 +130,35 @@ test('a command tree - the expected phrases, and how their words follow each oth
 });
 
 
+test('a command tree - a page that isn\'t said, a context for its child commands', () => {
+    const compiled = compileCommands({
+        'prefixes': ['please'],
+        'commands': [
+            {'id': 'home', 'phrases': ['go home'], 'commands': [{'id': 'open', 'help': 'open an item', 'phrases': ['open it']}]},
+            {'id': 'editor', 'commands': [{'id': 'save', 'help': 'save it', 'phrases': ['save it']}]},
+            {'id': 'stop', 'help': 'stop', 'phrases': ['stop']}
+        ]
+    });
+    const editor = compiled.commands.find((command) => command.id === 'editor');
+    assert.deepEqual(editor, {'id': 'editor', 'parent': null, 'examples': [], 'exact': '(?!)'});
+
+    // It's never said - not even as nothing but a prefix - and on its page, its child commands are active, but not home's
+    const chooser = new CommandChooser(compiled);
+    chooser.setContext('editor');
+    assert.equal(chooser.matchText('please'), null);
+    assert.equal(chooser.matchText(''), null);
+    assert.deepEqual(chooser.matchText('please save it'), {'id': 'save', 'exact': true, 'values': {}});
+    assert.equal(chooser.matchText('open it'), null);
+    assert.equal(spokenHelp(compiled, {'context': 'editor'}), 'Here you can save it. And anywhere, you can stop.');
+});
+
+
 test('a command tree\'s errors', () => {
     const commands = (...nodes) => ({'commands': nodes});
     const errors = [
         [commands({'id': 'a', 'phrases': ['x']}, {'id': 'a', 'phrases': ['y']}), 'Duplicate command ID "a"'],
         [commands({'id': 'a'}), 'Command "a" has no examples or phrases'],
+        [commands({'id': 'a', 'commands': [{'id': 'b'}]}), 'Command "b" has no examples or phrases'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'a', 'answers': [{'id': 'b', 'phrases': ['y']}]}]},
             'Duplicate command or question ID "a"'],
         [{...commands({'id': 'a', 'phrases': ['x']}), 'questions': [{'id': 'q'}]}, 'Question "q" has no answers'],
