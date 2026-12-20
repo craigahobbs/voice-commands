@@ -172,7 +172,8 @@ make every sentence sound like a command. While dictation is open:
 
 - only its commands act (an exact match of the whole utterance - "stop"), and one that does closes it (null - its
   `choice` event follows) - but help, which says what can be said and leaves it open;
-- speech may pause for a second before it ends (a command ends after half a second), and go on for 30 seconds;
+- speech may pause for a second before it ends (a command ends after half a second), and go on for 30 seconds - it's
+  heard when it pauses for half a second, as a command is, so its text is ready when it ends;
 - a filler sound ("hmm") leaves it open, and so does speech over the page's own (her echo garbles it) - only its
   commands act then;
 - it has no timeout unless it's given one (`timeout`, after the `after` promise settles, as a question's);

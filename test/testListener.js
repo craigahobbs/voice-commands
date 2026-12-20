@@ -194,3 +194,47 @@ test('in dictation, speech pauses longer before it ends, and runs on longer', ()
     const long = listen(['start', ...new Array(1510).fill('speech')], 'tell me a story', {'dictation': []});
     assert.deepEqual(long.heard, [320 * 1500]);
 });
+
+
+test('in dictation, speech is heard when it pauses as long as a command\'s end - its transcript is ready when it ends', () => {
+    const messages = [];
+    const heard = [];
+    const hearer = {
+        'transcribe': (audio) => {
+            heard.push(audio);
+            return 'tell me a story';
+        },
+        'dictate': () => 'tell me a story'
+    };
+    const listener = new Listener(hearer, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
+    listener.dictate([]);
+
+    // A fake detector - each frame's state, and the frames of its quiet stretch
+    const queue = [];
+    const detector = {'process': () => {
+        const [state, count] = queue.shift();
+        detector.count = count;
+        return state;
+    }, 'reset': () => null, 'noise': -60, 'level': -60, 'raise': 0, 'count': 0};
+    listener.detector = detector;
+    const quiet = (count) => Array.from({'length': count}, (unused, ix) => ['speech', ix + 1]);
+
+    // Speech pauses for half a second (25 frames) - it's heard - then goes on, and the first hearing is dropped
+    queue.push(['start', 0], ['speech', 0], ...quiet(25));
+    listener.process(new Float32Array(320 * queue.length));
+    assert.deepEqual(heard.map((audio) => audio.length), [320 * 27]);
+    assert.deepEqual(messages.filter((message) => message.type === 'transcript'), []);
+    queue.push(['speech', 0], ['speech', 0]);
+    listener.process(new Float32Array(320 * queue.length));
+    assert.equal(listener.heard, null);
+
+    // It pauses again - it's heard again, and when it ends (a second's pause), that's its transcript
+    queue.push(...quiet(49), ['end', 0]);
+    listener.process(new Float32Array(320 * queue.length));
+    assert.deepEqual(heard.map((audio) => audio.length), [320 * 27, 320 * 54, 320 * 54]);
+    assert.equal(heard[2], heard[1]);
+    const [transcript] = messages.filter((message) => message.type === 'transcript');
+    assert.equal(transcript.dictation, 'tell me a story');
+    assert.equal(transcript.seconds, 320 * 54 / 16000);
+    assert.equal(listener.heard, null);
+});
