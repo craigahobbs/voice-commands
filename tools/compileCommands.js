@@ -48,8 +48,10 @@ import {phraseModel} from 'picohear';
 import process from 'node:process';
 import {speechText} from 'picovox/lib/sentences.js';
 
+// PicoVox's pronouncer - and one that doesn't choose a word's reading from its context (its first reading)
 const {g2pModel} = await import('picovox/lib/models/g2pModel.js');
-setPronouncer(await loadG2p(g2pModel));
+const pronounce = await loadG2p(g2pModel);
+const pronounceFirst = Object.assign((word) => pronounce(word, 0), {'spelled': pronounce.spelled});
 
 
 // The longest gap, in words
@@ -249,7 +251,8 @@ function slotIndex(slots, text) {
 
 // A phrase's spoken-form words and their phones, as PicoVox says them - its numbers in words ("$200" is "two hundred
 // dollars")
-function label(text) {
+function label(text, pronouncer) {
+    setPronouncer(pronouncer);
     const words = textToPhrases(speechText(text)).flatMap((phrase) => phrase.words);
     return {
         'text': words.map((word) => word.text.toLowerCase()).join(' '),
@@ -508,7 +511,8 @@ export function compileCommands(tree) {
     // command isn't said more often for having more phrases: counted by the phrase, three of four phrases began with a
     // transfer's words (its numbers and payees - thousands of phrases), and "help" was one of forty thousand.
     const labels = new Map();
-    const labelOf = (phrase) => labels.get(phrase) ?? labels.set(phrase, label(phrase)).get(phrase);
+    const labelOf = (source) => labels.get(source) ??
+        labels.set(source, {'text': label(source, pronounceFirst).text, source}).get(source);
     const unique = (phrases) => [...new Map(phrases.map((phrase) => [phrase.text, phrase])).values()];
     const group = (patterns) => patterns.flatMap((pattern) => {
         const phrases = unique(expectedPhrases([pattern], words, lists).map(labelOf));
@@ -520,8 +524,19 @@ export function compileCommands(tree) {
     const suffixPhrases = group(tree.suffixes ?? []);
     const expected = [...commandPhrases, ...answerPhrases, ...prefixPhrases, ...suffixPhrases, ...group(FILLERS)];
 
-    // ... as PicoHear's phrase model: each word's phones, and how often each word follows another - by the phrases' weights
-    const expect = phraseModel(unique(expected.map(([phrase]) => phrase)));
+    // ... as PicoHear's phrase model: each word's phones - the first phrase's with the word, where its context chooses its
+    // reading (only those phrases': choosing every phrase's readings was most of the compiler's time) - and how often each
+    // word follows another - by the phrases' weights
+    const inContext = [];
+    const known = new Set();
+    for (const {text, source} of unique(expected.map(([phrase]) => phrase))) {
+        const phraseWords = text.split(' ');
+        if (!phraseWords.every((word) => known.has(word))) {
+            inContext.push(label(source, pronounce));
+            phraseWords.forEach((word) => known.add(word));
+        }
+    }
+    const expect = phraseModel(inContext);
     const counts = new Map();
     const add = (key, weight) => counts.set(key, (counts.get(key) ?? 0) + weight);
     for (const [{text}, weight] of expected) {
