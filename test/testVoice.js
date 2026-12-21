@@ -190,7 +190,8 @@ const COMMANDS = {
     'format': 1,
     'commands': [
         {'id': 'home', 'parent': null}, {'id': 'help', 'parent': null}, {'id': 'transfer', 'parent': null},
-        {'id': 'cancelTransfer', 'parent': 'transfer'}, {'id': 'yes', 'parent': 'yesNo'}, {'id': 'no', 'parent': 'yesNo'}
+        {'id': 'cancelTransfer', 'parent': 'transfer'}, {'id': 'yes', 'parent': 'yesNo'}, {'id': 'no', 'parent': 'yesNo'},
+        {'id': 'payeeAnswer', 'parent': 'toWhom'}
     ],
     'help': {'home': 'go home', 'transfer': 'transfer money', 'cancelTransfer': 'cancel the transfer', 'yesNo': 'say yes or no'}
 };
@@ -579,11 +580,25 @@ test('questions - answered, answered from a button, help, another command, and n
         ]);
         assert.deepEqual(worker().messages.at(-1), {'type': 'context', 'id': null, 'question': null});
 
-        // From a button - and no question to answer
+        // From a button - not another question's answer, a command, or nothing; and no question to answer
         const clicked = voice.ask('yesNo');
+        for (const id of ['payeeAnswer', 'home', 'nope']) {
+            assert.throws(() => voice.answer(id), new Error(`VoiceCommands: "${id}" isn't an answer to the question "yesNo"`));
+        }
+        assert.equal(voice.question, 'yesNo');
         assert.equal(voice.answer('no'), true);
         assert.deepEqual(await clicked, {'id': 'no', 'values': {}, 'source': 'click'});
         assert.equal(voice.answer('no'), false);
+        assert.equal(voice.answer('nope'), false);
+
+        // A question is one of the commands' - not a command, an answer, or nothing (and the open one stays open)
+        const open = voice.ask('toWhom');
+        for (const id of ['home', 'yes', 'nope', null]) {
+            assert.throws(() => voice.ask(id), new Error(`VoiceCommands: "${id}" isn't a question`));
+        }
+        assert.equal(voice.question, 'toWhom');
+        voice.cancel();
+        assert.equal(await open, null);
 
         // Another command closes it, without an answer
         events.length = 0;
@@ -671,6 +686,16 @@ test('dictation - its text, typed, a command, help, a filler, no text in time, a
             ['dictation', {'open': true, 'text': null}],
             ['dictation', {'open': false, 'text': 'why is the sky blue'}]
         ]);
+
+        // Its commands are commands (and the open one stays open)
+        const open = voice.dictate();
+        assert.throws(
+            () => voice.dictate({'commands': ['home', 'stop', 'yesNo']}),
+            new Error('VoiceCommands: the dictation commands "stop", "yesNo" aren\'t commands')
+        );
+        assert.equal(voice.dictating, true);
+        voice.cancel();
+        assert.equal(await open, null);
 
         // Typed - and no dictation to give text to
         const typed = voice.dictate();
