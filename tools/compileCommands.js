@@ -261,11 +261,11 @@ function label(text, pronouncer) {
 }
 
 
-// The expected phrases of phrase patterns - their slots filled (a number slot with the sample numbers, and in a
+// The expected phrases of a phrase pattern - its slots filled (a number slot with the sample numbers, and in a
 // pattern's first phrase every number; a list slot with each value; a fixed value with nothing), split at their gaps
-function expectedPhrases(patterns, words, lists) {
+function expectedPhrases(pattern, words, lists) {
     const listValues = Object.fromEntries(
-        lists.map(({name, patterns: values}) => [name, values.flatMap((pattern) => expandPhrase(pattern, words))])
+        lists.map(({name, patterns: values}) => [name, values.flatMap((value) => expandPhrase(value, words))])
     );
     const phrases = new Set();
     const fill = (phrase, first) => {
@@ -291,10 +291,8 @@ function expectedPhrases(patterns, words, lists) {
             fill(phrase.replace(slot[0], value).replace(/ +/g, ' ').trim(), first && ix === 0);
         }
     };
-    for (const pattern of patterns) {
-        for (const [ix, phrase] of expandPhrase(pattern, words).entries()) {
-            fill(phrase, ix === 0);
-        }
+    for (const [ix, phrase] of expandPhrase(pattern, words).entries()) {
+        fill(phrase, ix === 0);
     }
     return [...phrases];
 }
@@ -515,7 +513,7 @@ export function compileCommands(tree) {
         labels.set(source, {'text': label(source, pronounceFirst).text, source}).get(source);
     const unique = (phrases) => [...new Map(phrases.map((phrase) => [phrase.text, phrase])).values()];
     const group = (patterns) => patterns.flatMap((pattern) => {
-        const phrases = unique(expectedPhrases([pattern], words, lists).map(labelOf));
+        const phrases = unique(expectedPhrases(pattern, words, lists).map(labelOf));
         return phrases.map((phrase) => [phrase, 1 / (patterns.length * phrases.length)]);
     });
     const commandPhrases = commands.filter((command) => !command.answer).flatMap((command) => group(command.patterns));
