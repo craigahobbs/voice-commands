@@ -81,7 +81,7 @@ const ALL_NUMBERS = [
 const FILLERS = ['hmm', 'mm', 'mhm', 'huh', 'uh', 'um', 'ah', 'oh', 'er'];
 
 // How often a suffix follows a command phrase ("please", "for me"), for every time one ends - chosen on the dev cases
-// (with PicoHear 1.0 - 0.1, 0.3, and 1: 89.9%, 89.8%, and 89.6% correct, the first two 2 utterances apart; none, 89.4%)
+// (with PicoHear 1.0.1 - 0.1, 0.3, and 1: 91.5%, 91.4%, and 91.4% correct, 3 utterances apart; none, 91.1%)
 const SUFFIX_RATE = 0.3;
 
 // How much of some phrases ([phrase, weight] - its weight) has each word at a position (0, the first; -1, the last)
