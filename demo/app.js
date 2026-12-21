@@ -42,6 +42,9 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
     ];
     const money = (value) => value.toLocaleString('en-US', {'style': 'currency', 'currency': 'USD'});
 
+    // Another's text (a place's name, an error's message) in the page's HTML
+    const escapeHtml = (text) => text.replace(/[&<>]/g, (char) => `&#${char.charCodeAt(0)};`);
+
     const pages = {
         'home': () => `
             <h1>Welcome to Demo Bank</h1>
@@ -257,7 +260,7 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
             } catch (error) {
                 state.weather = {
                     'said': reply(error.noLocation ? 'weatherNoLocation' : 'weatherError'),
-                    'text': `Sorry, I couldn't get the weather: ${error.message}`
+                    'text': `Sorry, I couldn't get the weather: ${escapeHtml(error.message)}`
                 };
             }
             render();
@@ -422,7 +425,7 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
         return {
             // Spoken short - the page shows it all
             'said': reply(city ? 'weather' : 'weatherHere', values),
-            'text': `${city ? `<strong>${[city, region].filter(Boolean).join(', ')}</strong>: ` : ''}` +
+            'text': `${city ? `<strong>${escapeHtml([city, region].filter(Boolean).join(', '))}</strong>: ` : ''}` +
                 `${values.degrees} degrees and ${values.sky}; ` +
                 `high ${values.high}, low ${values.low}, ${daily.precipitation_probability_max[0]} percent chance of rain, ` +
                 `wind ${Math.round(current.wind_speed_10m)} ${fahrenheit ? 'mph' : 'km/h'}.`

@@ -762,6 +762,7 @@ test('the weather - in Celsius, place names, and no place', async () => {
         [{'village': 'Ely'}, 'In Ely, it\'s 72 degrees and mixed. High 75, low 55.'],
         [{'municipality': 'Oslo'}, 'In Oslo, it\'s 72 degrees and mixed. High 75, low 55.'],
         [{'county': 'Kent'}, 'In Kent, it\'s 72 degrees and mixed. High 75, low 55.'],
+        [{'city': 'A<b>&B', 'country': '<i>C</i>'}, 'In A<b>&B, it\'s 72 degrees and mixed. High 75, low 55.'],
         [undefined, 'It\'s 72 degrees and mixed. High 75, low 55.']
     ]) {
         const {fetch, urls} = weatherFetch({forecast, 'place': address === undefined ? {} : {address}});
@@ -771,6 +772,11 @@ test('the weather - in Celsius, place names, and no place', async () => {
         assert.equal(app.said().at(-1), said);
         assert.equal(new URL(urls[1]).searchParams.get('temperature_unit'), 'celsius');
         assert.match(app.element('page').textContent, /km\/h\./);
+
+        // A place's name is text, not HTML
+        const place = [address?.city ?? address?.village ?? address?.municipality ?? address?.county, address?.country];
+        assert.equal(app.element('page').querySelector('.card strong')?.textContent, address && place.filter(Boolean).join(', '));
+        assert.equal(app.element('page').querySelector('.card strong *') ?? null, null);
     }
 
     // The place name service fails
@@ -784,7 +790,8 @@ test('the weather - in Celsius, place names, and no place', async () => {
 
 test('the weather - no location, or the service fails', async () => {
     const denied = (message) => ({'getCurrentPosition': (resolve, reject) => reject({message})});
-    for (const [message, text] of [['User denied Geolocation', 'User denied Geolocation'], ['', 'no location']]) {
+    const failures = [['User denied Geolocation', 'User denied Geolocation'], ['', 'no location'], ['<b>No</b> & no', '<b>No</b> & no']];
+    for (const [message, text] of failures) {
         // On the weather page - getting the weather, at once
         const app = demo({'url': 'https://bank.test/#/weather', 'geolocation': denied(message)});
         app.voice.act({'id': 'weather', 'values': {}, 'source': 'voice'});
