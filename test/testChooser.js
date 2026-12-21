@@ -15,12 +15,32 @@ test('text is normalized - lowercase words, apostrophes kept, numbers in digits'
     assert.equal(normalizeText('a hundred dollars'), '100 dollars');
     assert.equal(normalizeText('a thousand'), '1000');
     assert.equal(normalizeText('two thousand five hundred'), '2500');
-    assert.equal(normalizeText('one thousand hundred'), '1100');
-    assert.equal(normalizeText('a thousand thousand'), '2000');
-    assert.equal(normalizeText('thousand hundred'), 'thousand hundred');
+    assert.equal(normalizeText('twenty five hundred'), '2500');
+    assert.equal(normalizeText('one hundred and five thousand and twenty'), '105020');
+    assert.equal(normalizeText('zero dollars'), '0 dollars');
     assert.equal(normalizeText('a dollar and five'), 'a dollar and 5');
     assert.equal(normalizeText('five and'), '5 and');
+    assert.equal(normalizeText('five hundred and'), '500 and');
     assert.equal(normalizeText(''), '');
+});
+
+
+test('number words out of order are numbers of their own - not their sum', () => {
+    assert.equal(normalizeText('one two three'), '1 2 3');
+    assert.equal(normalizeText('nineteen ninety nine'), '19 99');
+    assert.equal(normalizeText('twenty twenty six'), '20 26');
+    assert.equal(normalizeText('twenty ten'), '20 10');
+    assert.equal(normalizeText('zero five'), '0 5');
+    assert.equal(normalizeText('five zero'), '5 0');
+    assert.equal(normalizeText('one hundred two hundred'), '102 hundred');
+    assert.equal(normalizeText('one thousand hundred'), '1000 hundred');
+    assert.equal(normalizeText('a thousand thousand'), '1000 thousand');
+    assert.equal(normalizeText('two thousand three thousand'), '2003 thousand');
+    assert.equal(normalizeText('thousand hundred'), 'thousand hundred');
+    assert.equal(normalizeText('a and five'), 'a and 5');
+
+    // A word that isn't a number word - an object's own key, though
+    assert.equal(normalizeText('the constructor'), 'the constructor');
 });
 
 
