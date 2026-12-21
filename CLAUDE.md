@@ -14,7 +14,6 @@ Local Makefile overrides:
 
 - `GHPAGES_SRC` - `build/app/`
 - `USE_JSDOM` - jsdom is a development dependency (the demo's tests)
-- `RELEASE_AGE_EXCLUDE` - PicoHear and PicoVox (the maintainer's own)
 - `LINT_ARGS` - also `demo/` and `tools/`; not the generated `demo/commands.js`
 - `C8_ARGS` - also `demo/` and `tools/`, but not the measurement tools that speak with macOS's voices or drive Chrome
   (`tools/validate.js`, `tools/echo.js`, `tools/browserTest.js`) - they are linted only

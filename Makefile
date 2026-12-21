@@ -24,10 +24,6 @@ USE_JSDOM := 1
 include Makefile.base
 
 
-# The maintainer's own packages are exempt from the minimum release age
-RELEASE_AGE_EXCLUDE := picohear picovox
-
-
 # The demo and the development tools are linted too, and the demo's generated commands module (demo/commands.js) isn't.
 # They're covered, too - but not the measurement tools, which speak with macOS's voices (validate.js, echo.js) or drive
 # Chrome (browserTest.js).
