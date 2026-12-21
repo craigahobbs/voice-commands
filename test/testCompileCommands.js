@@ -157,6 +157,19 @@ test('a command tree - the expected phrases, and how their words follow each oth
 });
 
 
+test('a command tree - the next words after two words, where the two narrow them', () => {
+    // "go" is followed by its end, "now", or "goal" - after "please" or at the start, by its end or "now" (a one-word
+    // phrase after a prefix takes a suffix too), and after "a", by "goal"; the two with the same next words share them
+    const {expect} = compileCommands({'prefixes': ['please'], 'suffixes': ['now'], 'commands': [
+        {'id': 'go', 'phrases': ['go']}, {'id': 'goal', 'phrases': ['score a go goal']}
+    ]});
+    assert.deepEqual(expect.triples, {
+        'contexts': {'': ['go', 0], 'a': ['go', 1], 'please': ['go', 0]},
+        'distributions': [['', 0.77, 'now', 0.23], ['goal', 1]]
+    });
+});
+
+
 test('a command tree - a slot named as an object\'s own key is a number slot', () => {
     const compiled = compileCommands({'commands': [{'id': 'bet', 'phrases': ['bet {constructor:1-5}']}]});
     assert.deepEqual(compiled.slots, [{'name': 'constructor', 'min': 1, 'max': 5}]);

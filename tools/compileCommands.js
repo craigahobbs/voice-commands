@@ -39,12 +39,12 @@
 // commands): its regular expression never matches.
 
 import {COMMANDS_FORMAT, CommandChooser, normalizeText} from '../lib/chooser.js';
+import {phraseModel, phraseTriples} from 'picohear';
 import {readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
 import {basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadG2p} from 'picovox/lib/g2p.js';
-import {phraseModel} from 'picohear';
 import process from 'node:process';
 import {speechText} from 'picovox/lib/sentences.js';
 
@@ -559,6 +559,50 @@ export function compileCommands(tree) {
     join(prefixPhrases, commandPhrases, 1);
     join(commandPhrases, suffixPhrases, SUFFIX_RATE);
     expect.pairs = [...counts].map(([key, count]) => [...key.split(' '), Number(count.toPrecision(3))]);
+
+    // ... and how often each word follows two others - in each phrase, and across the joins: a phrase's last two words
+    // and the next phrase's first, and its last word and the next phrase's first two (a one-word phrase's second is its
+    // end, or after a prefix, a suffix's first word as often as the pairs have it)
+    const tripleCounts = new Map();
+    const add3 = (key, weight) => tripleCounts.set(key, (tripleCounts.get(key) ?? 0) + weight);
+    for (const [{text}, weight] of expected) {
+        const path = ['', ...text.split(' '), ''];
+        for (let ix = 2; ix < path.length; ix++) {
+            add3(`${path[ix - 2]} ${path[ix - 1]} ${path[ix]}`, weight);
+        }
+    }
+    const edges = (phrases, take) => {
+        const edgeCounts = new Map();
+        for (const [{text}, weight] of phrases) {
+            const key = take(['', ...text.split(' '), '']);
+            edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + weight);
+        }
+        return edgeCounts;
+    };
+    const join3 = (before, after, rate, next) => {
+        const total = after.reduce((sum, [, weight]) => sum + weight, 0);
+        const firsts = edges(after, (path) => path[1]);
+        for (const [lastTwo, ends] of edges(before, (path) => `${path.at(-3)} ${path.at(-2)}`)) {
+            for (const [first, starts] of firsts) {
+                add3(`${lastTwo} ${first}`, ends * rate * starts / total);
+            }
+        }
+        const firstTwos = edges(after, (path) => `${path[1]} ${path[2]}`);
+        for (const [last, ends] of edges(before, (path) => path.at(-2))) {
+            for (const [firstTwo, starts] of firstTwos) {
+                for (const [word, share] of firstTwo.endsWith(' ') ? next : [['', 1]]) {
+                    add3(`${last} ${firstTwo}${firstTwo.endsWith(' ') ? word : ''}`, ends * rate * starts * share / total);
+                }
+            }
+        }
+    };
+    const suffixTotal = suffixPhrases.reduce((sum, [, weight]) => sum + weight, 0);
+    const afterCommand = [
+        ['', 1], ...[...wordCounts(suffixPhrases, 0)].map(([word, starts]) => [word, SUFFIX_RATE * starts / suffixTotal])
+    ];
+    join3(prefixPhrases, commandPhrases, 1, afterCommand);
+    join3(commandPhrases, suffixPhrases, SUFFIX_RATE, [['', 1]]);
+    expect.triples = phraseTriples(expect.pairs, [...tripleCounts].map(([key, count]) => [...key.split(' '), count]));
 
     // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps. The patterns
     // with the most slots come first: when two give the same words ("to savings" and "to {payee}"), the first match has

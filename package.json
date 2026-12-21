@@ -37,7 +37,7 @@
         "tools/compileCommands.js"
     ],
     "dependencies": {
-        "picohear": "~1.0",
+        "picohear": "~1.1",
         "picovox": "~2.0"
     },
     "devDependencies": {

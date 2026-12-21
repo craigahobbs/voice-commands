@@ -321,13 +321,13 @@ campaign: there, "transfer 50 dollars to savings" gets "Transfer 50 dollars to s
   5% of the utterance's length.
 - **Expected phrases.** `tools/compileCommands.js` expands the phrase patterns into the site's expected phrases - its
   commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
-  phrase model (the compiled commands module): each word's phones (PicoVox's pronunciation), and how often each word follows
-  another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
-  suffix's first ("help please"), less often than the command ends. Each command counts the same, however many phrases
-  it has (its patterns the same, and each pattern's phrases): a transfer's numbers and payees make thousands of phrases,
-  and "help" is one. The recognizer mixes it into its language model,
-  so a command's words are heard more readily than others; a word that is only in the patterns (a name) is added to
-  its vocabulary.
+  phrase model (the compiled commands module): each word's phones (PicoVox's pronunciation), and how often each word
+  follows another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word
+  by a suffix's first ("help please"), less often than the command ends - and the next words after two words, where
+  the two narrow them ("show my" is followed by fewer words than "my" is). Each command counts the same, however many
+  phrases it has (its patterns the same, and each pattern's phrases): a transfer's numbers and payees make thousands of
+  phrases, and "help" is one. The recognizer mixes it into its language model, so a command's words are heard more
+  readily than others; a word that is only in the patterns (a name) is added to its vocabulary.
 - **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
   from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
   values: `{amount: 500, payee: "Mom"}`.
@@ -380,7 +380,7 @@ talk over her"), what was heard, and the history.
 
 ## Results
 
-Measured on an Apple M3 Max, with PicoHear 1.0.1 - its network trained only on speech whose license allows it (people
+Measured on an Apple M3 Max, with PicoHear 1.1.0 - its network trained only on speech whose license allows it (people
 reading, and PicoVox's, Phonon's, and Kokoro's voices). The test voices are macOS's synthetic English voices - PicoHear
 never trained on them: 8 accents by default, and 28 (including the older robotic ones) for held-out measurements. An
 earlier PicoHear network, which trained on other macOS voices (their license is for personal, non-commercial use), heard
@@ -388,18 +388,19 @@ these voices better - its results are in parentheses (measured when the phrase m
 command, the same).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the settings
-commands, the social commands, and answers; 8 voices): 91.4% correct (92.1%), 8 of 2,416 a wrong command or value, and 2
-of 512 "none" cases acted (2) - "can you hear me" heard as "can you home", and "um" as "no" ("well done" isn't a
-compliment: "hold on" was heard as it by two voices). By voice, from 83% (Grandma, UK) to 97% (Samantha, US). The misses
-are mishearings, mostly of short words: "thank you" as "send you", "yeah" and "yep" as "yet", "help" (92% correct) as
-"huh", "show all" as "so long"; the social commands are 71-95% correct. Moonshine streaming tiny (44M parameters, 49
-MB), which this replaced, was 95% correct, scoring the audio against the phrases.
+commands, the social commands, and answers; 8 voices): 92.8% correct (92.1%), 11 of 2,416 a wrong command or value, and
+4 of 512 "none" cases acted (2) - "can you hear me" heard as "can you home", "um" as "no", "uh huh" as "go home", and
+"how much money do you have" as "how much money do I have" ("well done" isn't a compliment: "hold on" was heard as it by
+two voices). By voice, from 87% (Grandma, UK, and Aman, India) to 98% (Samantha, US). The misses are mishearings, mostly
+of short words: "thank you" as "send you", "yeah" and "yep" as "yet", "help" (94% correct) as "huh" or "cold", "show
+all" as "show"; the social commands are 71-99% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this
+replaced, was 95% correct, scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the match
 model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my balance
-later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 63% acted on correctly (66%), 2% a wrong
-command, and 3 of 1,120 "none" remarks acted (Moonshine: 60%, 1%, and 1%). The older robotic voices are the hardest
-(Kathy 48%, Fred 48%, Ralph 50%); the 8 default voices 66% (64%). Coverage is the lever: Moonshine's measurements found
+later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 64% acted on correctly (66%), 3% a wrong
+command, and 4 of 1,120 "none" remarks acted (Moonshine: 60%, 1%, and 1%). The older robotic voices are the hardest
+(Kathy 52%, Ralph 52%, Fred 55%); the 8 default voices 67% (64%). Coverage is the lever: Moonshine's measurements found
 the match model contains 70% of the held-out phrasings, and the phrasings it lacks almost never work.
 
 **The phrase model's weights.** Each command counts the same in the phrase model, not each phrase: counted by the
