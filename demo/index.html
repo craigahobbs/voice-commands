@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Demo Bank - voice commands</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="#/home">Demo Bank</a>
+        <nav>
+            <a href="#/balance">Balance</a>
+            <a href="#/transactions">Transactions</a>
+            <a href="#/transfer">Transfer</a>
+            <a href="#/settings">Settings</a>
+        </nav>
+        <span id="account"></span>
+        <button id="assistant" class="assistant" type="button" data-state="off" aria-pressed="false"
+            title="Talk to Demo Bank - speech is recognized in this page, and no audio leaves your computer">
+            <span class="orb" aria-hidden="true">
+                <svg class="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                <span class="bars"><i></i><i></i><i></i></span>
+            </span>
+            <span id="assistant-label" class="label">Turn on voice</span>
+        </button>
+        <div id="caption" class="caption" role="status" aria-live="polite" hidden>
+            <p id="caption-heard" class="caption-heard"></p>
+            <p id="caption-said" class="caption-said"></p>
+            <div id="caption-answers" class="caption-answers" hidden>
+                <button type="button" data-answer="yes">Yes</button>
+                <button type="button" data-answer="no" class="secondary">No</button>
+            </div>
+        </div>
+    </header>
+    <div id="layout" class="layout">
+        <main id="page"></main>
+        <aside id="voice">
+            <button id="advanced-toggle" class="rail" type="button" aria-expanded="false" aria-controls="advanced">
+                <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                <span>Advanced</span>
+            </button>
+            <div id="advanced" hidden>
+            <p id="voice-status" class="status">Off. Speech is recognized in this page - no audio leaves your computer.</p>
+            <div class="meter" aria-hidden="true"><div id="voice-level"></div></div>
+            <p id="voice-noise" class="timing"></p>
+            <label class="speak"><input id="speak" type="checkbox" checked> Speak responses</label>
+            <label class="speak" title="Talk while she's speaking - a command or answer stops her. Turn it off if she hears herself (speakers without echo cancellation)."><input id="barge-in" type="checkbox" checked> Let me talk over her</label>
+            <p id="said" class="said"></p>
+            <label id="microphone-choice" class="microphone" hidden>
+                Microphone <select id="microphone"></select>
+            </label>
+            <section>
+                <h3>Last utterance</h3>
+                <p id="heard" class="heard">-</p>
+                <p id="timing" class="timing"></p>
+            </section>
+            <section>
+                <h3>You can say</h3>
+                <ul id="say"></ul>
+            </section>
+            <section>
+                <h3>History</h3>
+                <ol id="history"></ol>
+            </section>
+            </div>
+        </aside>
+    </div>
+    <script type="importmap">{"imports": {
+        "picohear": "../node_modules/picohear/lib/index.js",
+        "picovox": "../node_modules/picovox/lib/index.js",
+        "voice-commands": "../lib/index.js"
+    }}</script>
+    <script type="module">
+        import {main} from './app.js';
+        main(window);
+    </script>
+</body>
+</html>

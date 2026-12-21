@@ -1,0 +1,43 @@
+{
+    "type": "module",
+    "name": "picovox",
+    "version": "2.0.13",
+    "description": "PicoVox - realistic speech synthesis in pure JavaScript, about a megabyte",
+    "keywords": [
+        "speech",
+        "speech-synthesis",
+        "text-to-speech",
+        "tts",
+        "voice",
+        "neural-network",
+        "web-audio"
+    ],
+    "homepage": "https://github.com/craigahobbs/picovox#readme",
+    "bugs": "https://github.com/craigahobbs/picovox/issues",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/craigahobbs/picovox.git"
+    },
+    "license": "MIT",
+    "author": {
+        "name": "Craig A. Hobbs",
+        "email": "craigahobbs@gmail.com",
+        "url": "https://github.com/craigahobbs"
+    },
+    "main": "./lib/index.js",
+    "exports": {
+        ".": "./lib/index.js",
+        "./lib/*": "./lib/*"
+    },
+    "files": [
+        "lib/**/*"
+    ],
+    "scripts": {
+        "test": "node --test"
+    },
+    "devDependencies": {
+        "c8": "~12.0",
+        "jsdoc": "~4.0",
+        "simple-esm-lint": "~1.0"
+    }
+}
