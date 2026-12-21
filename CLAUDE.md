@@ -14,13 +14,11 @@ Local Makefile overrides:
 
 - `GHPAGES_SRC` - `build/app/`
 - `USE_JSDOM` - jsdom is a development dependency (the demo's tests)
-- `RELEASE_AGE_EXCLUDE` - PicoVox (the maintainer's own)
+- `RELEASE_AGE_EXCLUDE` - PicoHear and PicoVox (the maintainer's own)
 - `LINT_ARGS` - also `demo/` and `tools/`; not the generated `demo/commands.js`
 - `C8_ARGS` - also `demo/` and `tools/`, but not the measurement tools that speak with macOS's voices or drive Chrome
   (`tools/validate.js`, `tools/echo.js`, `tools/browserTest.js`) - they are linted only
 - `commit` also depends on `app`; `test`, `cover`, and `doc` depend on `demo/commands.js`
-- `build/npm.build` depends on `build/picohear.build`, which deletes `node_modules/picohear` when `../picohear` changes,
-  so npm copies it again (`.npmrc`'s `install-links` - a copy, not a link, for static hosts)
 
 Project-specific targets:
 
@@ -52,4 +50,4 @@ simplification loop.
   `tools/validate.js` and the voice-match-model skill (`.claude/skills/voice-match-model/`) for match models
 - `test/` - `node --test` unit tests; jsdom and fakes stand in for the browser (the microphone, audio, worker, speech,
   and the weather service)
-- PicoHear comes from `../picohear` until it is published - its own repository; don't change it from here
+- PicoHear and PicoVox are their own packages and repositories (`../picohear`, `../picovox`) - don't change them from here

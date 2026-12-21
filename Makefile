@@ -25,7 +25,7 @@ include Makefile.base
 
 
 # The maintainer's own packages are exempt from the minimum release age
-RELEASE_AGE_EXCLUDE := picovox
+RELEASE_AGE_EXCLUDE := picohear picovox
 
 
 # The demo and the development tools are linted too, and the demo's generated commands module (demo/commands.js) isn't.
@@ -46,16 +46,6 @@ help:
 
 # The tests import the demo's compiled commands
 _test _cover _doc: demo/commands.js
-
-
-# PicoHear - the hearing, from ../picohear until it's published: copied, not linked (.npmrc's install-links - a static
-# host may not follow links), and copied again when it changes (npm keeps a copy of the same version)
-build/npm.build: build/picohear.build
-
-build/picohear.build: $(wildcard ../picohear/package.json ../picohear/lib/*.js ../picohear/lib/models/*)
-	rm -rf node_modules/picohear
-	mkdir -p $(dir $@)
-	touch $@
 
 
 # Compile the demo's commands.json to demo/commands.js - the commands' regular expressions, and the phrase model (each
