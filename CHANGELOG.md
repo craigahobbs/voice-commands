@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0 (2026-12-21)
+
+- [183ba5a](https://github.com/craigahobbs/voice-commands/commit/183ba5a) - The compiler makes the phrase model's triples - the next words after two words, where the two narrow them \(PicoHear 1.1\): the dev cases 91.6% -> 92.8% correct, the held-out 62.5% -> 64.2%
+
 ## 1.0.1 (2026-12-21)
 
 - [5e0f29b](https://github.com/craigahobbs/voice-commands/commit/5e0f29b) - README: the results with PicoHear 1.0.1 - the dev cases 91.4% correct, 2 of 512 none acted; held-out 63%; barge-in's answers over her understood better
