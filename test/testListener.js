@@ -45,6 +45,34 @@ test('an utterance is heard whole, with its lead-in, and matched', () => {
     assert.equal(messages.length, 2);
 });
 
+test('an error hearing an utterance ends it - the error is not met again at its next frame', () => {
+    const messages = [];
+    let fails = 1;
+    const hearer = {
+        'transcribe': () => {
+            if (fails-- > 0) {
+                throw new Error('no hearing');
+            }
+            return 'show my balance';
+        }
+    };
+    const listener = new Listener(hearer, new CommandChooser(compiled), {'post': (message) => messages.push(message)});
+    const resets = [];
+    const queue = ['start', ...new Array(299).fill('speech'), 'speech', 'speech', 'start', 'end'];
+    listener.detector = {'process': () => queue.shift(), 'reset': () => resets.push(queue.length), 'noise': -60, 'raise': 0};
+
+    // 6 seconds of speech (300 frames) is heard, and fails - its later frames are not speech to hear
+    assert.throws(() => listener.process(new Float32Array(320 * 300)), {'message': 'no hearing'});
+    assert.deepEqual(resets, [4]);
+    listener.process(new Float32Array(320 * 2));
+    assert.deepEqual(messages.filter((message) => message.type === 'transcript'), []);
+
+    // The next utterance is heard
+    listener.process(new Float32Array(320 * 2));
+    assert.deepEqual(messages.filter((message) => message.type === 'transcript').map(({text, acted}) => [text, acted]),
+        [['show my balance', true]]);
+});
+
 test('a filler sound does not act', () => {
     const {messages} = listen(['start', 'end'], 'hmm');
     assert.equal(messages[1].filler, true);

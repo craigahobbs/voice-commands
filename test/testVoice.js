@@ -33,10 +33,10 @@ class FakeWorker {
         this.onmessage({data});
     }
 
-    // The worker's module doesn't load - true if the event's default (logging it) is prevented
-    fail() {
+    // The worker's module doesn't load, or an error it didn't catch - true if the event's default (logging it) is prevented
+    fail(message) {
         let prevented = false;
-        this.onerror({'preventDefault': () => {
+        this.onerror({message, 'preventDefault': () => {
             prevented = true;
         }});
         return prevented;
@@ -298,14 +298,17 @@ test('loading - once, with the context; an error', async () => {
     assert.equal(browser.workers[1].terminated, true);
     assert.equal(browser.workers[1].fail(), true);
 
-    // Loaded, a worker message error is an event
+    // Loaded, a worker message error is an event - and so is an error the worker didn't catch (hearing the audio)
     const loaded = voice.load();
     browser.workers[2].send({'type': 'loaded', 'ms': 1500});
     await loaded;
     events.length = 0;
     browser.workers[2].send({'type': 'error', 'message': 'oops'});
-    assert.equal(browser.workers[2].fail(), true);
-    assert.deepEqual(events, [['error', {'code': 'worker', 'message': 'oops'}]]);
+    assert.equal(browser.workers[2].fail('Uncaught Error: no audio'), true);
+    assert.deepEqual(events, [
+        ['error', {'code': 'worker', 'message': 'oops'}], ['error', {'code': 'worker', 'message': 'Uncaught Error: no audio'}]
+    ]);
+    assert.equal(browser.workers[2].terminated, false);
     assert.equal(voice.load(), loaded);
 });
 
