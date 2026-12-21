@@ -31,8 +31,10 @@ which needs Node.js 22 or later), and the page, which imports the compiled comma
 (the hearing) and PicoVox (the compiler's pronunciations - and a voice for the page's replies, if you want one).
 
 **Browsers.** The page needs a secure context for the microphone (HTTPS, or localhost), module workers, and
-`AudioWorklet` - and import maps, without a bundler. Current Chrome, Edge, Safari, and Firefox have them; it is developed
-and tested in Chrome (see Results), and Safari and Firefox are not tested.
+`AudioWorklet` - and import maps, without a bundler. Current Chrome, Edge, Safari, and Firefox have them: by the
+features it uses, Chrome and Edge 105, Firefox 114, and Safari 16.4, or later (the demo also imports a JSON module -
+Chrome 123, Firefox 138, Safari 17.2). It is developed and tested in Chrome (see Results); Safari and Firefox are not
+tested.
 
 
 ## Use It in a Page
