@@ -275,11 +275,17 @@ test('a transfer - asked how much and to whom, confirmed, and sent', async () =>
     assert.equal(app.window.location.hash, '#/transfer');
     assert.equal(app.voice.question, 'howMuch');
     assert.equal(app.element('send-transfer').disabled, true);
+
+    // The Yes and No buttons are a yes-or-no question's - not this one's
+    assert.equal(app.element('caption').hidden, false);
+    assert.equal(app.element('caption-answers').hidden, true);
     await act(app, 'amountAnswer', {'amount': 20});
     assert.equal(app.voice.question, 'toWhom');
+    assert.equal(app.element('caption-answers').hidden, true);
     assert.match(app.element('page').textContent, /\$20\.00/);
     await act(app, 'payeeAnswer', {'payee': 'Dad'});
     assert.equal(app.voice.question, 'yesNo');
+    assert.equal(app.element('caption-answers').hidden, false);
     await act(app, 'yes');
     assert.equal(app.window.location.hash, '#/balance');
     assert.match(app.element('page').textContent, /Sent \$20\.00 to Dad - a demo, so no money moved\./);

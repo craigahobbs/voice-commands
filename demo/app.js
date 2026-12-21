@@ -655,7 +655,8 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
     });
     voice.addEventListener('question', ({detail}) => {
         log.push({'event': 'question', ...detail});
-        document.getElementById('caption-answers').hidden = !detail.open;
+        // The Yes and No buttons answer a yes-or-no question - not "How much?"
+        document.getElementById('caption-answers').hidden = !(detail.open && detail.id === 'yesNo');
         showCaption({});
     });
     voice.addEventListener('answer', ({detail}) => {
