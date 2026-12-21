@@ -128,6 +128,23 @@ test('a command tree - the expected phrases, and how their words follow each oth
     assert.ok(pairs.get('balance thanks') > 0);
     assert.ok(pairs.get('please yes') === undefined);
 
+    // Each command counts the same, however many phrases it has - its patterns the same, and each pattern's phrases; a
+    // prefix is followed by a command's first word as often as commands start with it, and a command's last word by a
+    // suffix 0.3 times as often as it ends
+    const weighted = compileCommands({'prefixes': ['please'], 'suffixes': ['now'], 'commands': [
+        {'id': 'a', 'phrases': ['go [home]', 'stop it']}, {'id': 'b', 'phrases': ['bet {n:1-500}']}
+    ]});
+    const weights = new Map(weighted.expect.pairs.map(([word, next, count]) => [`${word} ${next}`, count]));
+    assert.deepEqual(
+        [' go', 'go ', 'go home', 'home ', ' stop', 'stop it', 'it ', ' bet', ' please', 'please ', ' now', 'now ', ' hmm', 'hmm ']
+            .map((pair) => weights.get(pair)),
+        [0.5, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 1, 1, 1, 1, 1, 0.111, 0.111]
+    );
+    assert.deepEqual(['please go', 'please stop', 'please bet'].map((pair) => weights.get(pair)), [0.25, 0.25, 0.5]);
+    assert.deepEqual(['go now', 'home now', 'it now', 'dollars now'].map((pair) => weights.get(pair)), [0.075, 0.075, 0.15, undefined]);
+    const betEnds = weighted.expect.pairs.filter(([word, next]) => next === 'now' && !['go', 'home', 'it', ''].includes(word));
+    assert.ok(Math.abs(betEnds.reduce((sum, [, , count]) => sum + count, 0) - 0.3) < 0.01);
+
     // Without prefixes or suffixes - and a number slot to 1000
     const plain = compileCommands({'commands': [{'id': 'hi', 'phrases': ['hello there']}, {'id': 'bet', 'phrases': ['bet {n:0-1000}']}]});
     assert.deepEqual(plain.commands[0], {'id': 'hi', 'parent': null, 'examples': ['hello there'], 'exact': '^(?:hello there )$'});

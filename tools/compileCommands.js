@@ -82,12 +82,12 @@ const FILLERS = ['hmm', 'mm', 'mhm', 'huh', 'uh', 'um', 'ah', 'oh', 'er'];
 // (0.1, 0.3, and 1: 92.5%, 92.6%, and 92.4% found, end to end; none, 92.2%)
 const SUFFIX_RATE = 0.3;
 
-// How many of some phrases have each word at a position (0, the first; -1, the last)
+// How much of some phrases ([phrase, weight] - its weight) has each word at a position (0, the first; -1, the last)
 function wordCounts(phrases, at) {
     const counts = new Map();
-    for (const phrase of phrases) {
-        const word = phrase.split(' ').at(at);
-        counts.set(word, (counts.get(word) ?? 0) + 1);
+    for (const [{text}, weight] of phrases) {
+        const word = text.split(' ').at(at);
+        counts.set(word, (counts.get(word) ?? 0) + weight);
     }
     return counts;
 }
@@ -503,29 +503,48 @@ export function compileCommands(tree) {
     }
     const slots = {'list': [], lists, words, 'groups': 0};
 
-    // The expected phrases - the commands', the prefixes and suffixes, and the filler sounds - as PicoHear's phrase model
+    // The expected phrases - the commands', the prefixes and suffixes, and the filler sounds - each with its weight: a
+    // group's patterns (a command's) count the same, and each pattern's phrases the same - a group's weights sum to one. A
+    // command isn't said more often for having more phrases: counted by the phrase, three of four phrases began with a
+    // transfer's words (its numbers and payees - thousands of phrases), and "help" was one of forty thousand.
     const labels = new Map();
     const labelOf = (phrase) => labels.get(phrase) ?? labels.set(phrase, label(phrase)).get(phrase);
-    const labeled = [...expectedPhrases(allPatterns, words, lists), ...FILLERS].map(labelOf);
-    const expect = phraseModel([...new Map(labeled.map((phrase) => [phrase.text, phrase])).values()]);
+    const unique = (phrases) => [...new Map(phrases.map((phrase) => [phrase.text, phrase])).values()];
+    const group = (patterns) => patterns.flatMap((pattern) => {
+        const phrases = unique(expectedPhrases([pattern], words, lists).map(labelOf));
+        return phrases.map((phrase) => [phrase, 1 / (patterns.length * phrases.length)]);
+    });
+    const commandPhrases = commands.filter((command) => !command.answer).flatMap((command) => group(command.patterns));
+    const answerPhrases = commands.filter((command) => command.answer).flatMap((command) => group(command.patterns));
+    const prefixPhrases = group(tree.prefixes ?? []);
+    const suffixPhrases = group(tree.suffixes ?? []);
+    const expected = [...commandPhrases, ...answerPhrases, ...prefixPhrases, ...suffixPhrases, ...group(FILLERS)];
+
+    // ... as PicoHear's phrase model: each word's phones, and how often each word follows another - by the phrases' weights
+    const expect = phraseModel(unique(expected.map(([phrase]) => phrase)));
+    const counts = new Map();
+    const add = (key, weight) => counts.set(key, (counts.get(key) ?? 0) + weight);
+    for (const [{text}, weight] of expected) {
+        const path = ['', ...text.split(' '), ''];
+        for (let ix = 1; ix < path.length; ix++) {
+            add(`${path[ix - 1]} ${path[ix]}`, weight);
+        }
+    }
 
     // ... with the phrases joined: after a prefix, a command phrase (each first word as often as command phrases start
     // with it); after a command phrase, a suffix (SUFFIX_RATE as often as the phrase ends) - "can you transfer ...",
     // "help please". Answers take neither.
-    const texts = (affixes) => [...new Set(expectedPhrases(affixes, words, lists).map((phrase) => labelOf(phrase).text))];
-    const commandTexts = texts(commands.filter((command) => !command.answer).flatMap((command) => command.patterns));
-    const counts = new Map(expect.pairs.map(([word, next, count]) => [`${word} ${next}`, count]));
     const join = (before, after, rate) => {
         const firsts = wordCounts(after, 0);
+        const total = after.reduce((sum, [, weight]) => sum + weight, 0);
         for (const [last, ends] of wordCounts(before, -1)) {
             for (const [first, starts] of firsts) {
-                const key = `${last} ${first}`;
-                counts.set(key, (counts.get(key) ?? 0) + ends * rate * starts / after.length);
+                add(`${last} ${first}`, ends * rate * starts / total);
             }
         }
     };
-    join(texts(tree.prefixes ?? []), commandTexts, 1);
-    join(commandTexts, texts(tree.suffixes ?? []), SUFFIX_RATE);
+    join(prefixPhrases, commandPhrases, 1);
+    join(commandPhrases, suffixPhrases, SUFFIX_RATE);
     expect.pairs = [...counts].map(([key, count]) => [...key.split(' '), Number(count.toPrecision(3))]);
 
     // The text patterns - each command's regular expressions for normalized transcripts, exact and with gaps. The patterns
