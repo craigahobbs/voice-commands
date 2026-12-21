@@ -4,11 +4,11 @@
         "show": "(show [me] | pull up | bring up | see | check | view | give me | open)",
         "go": "(go [back] to | take me [back] to | bring me to | back to | return to | switch to)",
         "dep": "(deposits | money coming in | money that came in | income | credits | paychecks)",
-        "wd": "(withdrawals | spending | purchases | expenses | charges | debits | money going out)",
+        "wd": "(withdrawals | withdrawal | spending | purchases | expenses | charges | debits | money going out)",
         "amount": "({amount:1-10000} [dollars | bucks] | ${amount:1-10000})",
         "voice": "(voice | voice commands | voice control | the voice commands | the microphone | the mic | microphone | mic | listening)"
     },
-    "prefixes": ["please", "(can | could) you [please]", "I (want | need | would like) to", "I'd like to", "let me", "can I", "okay"],
+    "prefixes": ["please", "(can | could) you [please]", "I (want | need | would like) to", "(I'd | I) like to", "let me", "can I", "okay"],
     "suffixes": ["please", "for me", "thanks", "thank you"],
     "lists": {
         "payee": {"Savings": "[my] savings [account]", "Mom": "[my] (mom | mum | mother)", "Dad": "[my] (dad | father)",
@@ -45,13 +45,13 @@
             "(do I have | have I got) (any | enough) money"
         ]},
         {"id": "transactions", "description": "show the transaction list", "help": "see your transactions", "examples": ["show my transactions"], "phrases": [
-            "[<show>] [my | the] [recent | latest] (transactions | activity)",
+            "[<show>] [my | the] [recent | latest] (transactions | transaction | activity)",
             "[<show>] [my] (transaction history | transaction list | account activity | history | [bank] statement | statements)",
             "[<show>] the (transaction history | transaction list)",
             "<go> [my] (transactions | activity | history)",
             "[<go>] [the] (transactions | activity) page",
-            "list [my | the] [recent] transactions",
-            "what are my [recent | latest | last] transactions",
+            "list [my | the] [recent] (transactions | transaction)",
+            "what [are] my [recent | latest | last] transactions",
             "what have I bought [lately | recently]",
             "what did I buy (lately | recently)",
             "where (did | does) [all] my money go",
@@ -72,7 +72,7 @@
                 "filter [by] [the] (withdrawals | spending | purchases | expenses)",
                 "[show [me]] [the | my] (withdrawals | spending | purchases | expenses | debits) only",
                 "withdrawal",
-                "(show [me] | see) what I (spent [money] on | spent | bought)",
+                "(show [me] | see) what I (spent [money] on | spent | spend | bought)",
                 "what did I (spend [money] on | spend | buy)",
                 "where did I spend [my] money",
                 "how much (did I spend | have I spent)",
@@ -81,7 +81,7 @@
             {"id": "allTransactions", "description": "on the transactions page, clear the filter", "help": "show them all", "examples": ["show all transactions"], "phrases": [
                 "[show [me]] all [of] [my | the] [transactions] [again]",
                 "[show [me]] (everything | all of them | all of it | both) [again]",
-                "show [me] [the] (deposits and withdrawals | withdrawals and deposits)",
+                "show [me] [the] (deposits and (withdrawals | withdrawal) | withdrawals and deposits)",
                 "[show [me]] the (full | whole | complete) list",
                 "(clear | remove | reset | turn off | undo | take off) [the | my | all] (filter | filters)",
                 "no (filter | filters)",
@@ -124,8 +124,8 @@
         ]},
         {"id": "weather", "description": "say the weather where you are, from a weather service", "help": "get the weather", "examples": ["what's the weather"], "phrases": [
             "[the] weather [report | forecast] [today | for today | right now | now | outside]",
-            "(what's | what is | how's | how is) the weather [like] [today | outside | right now | now]",
-            "(what's | what is) the (forecast | temperature) [today | for today | outside | right now]",
+            "(what's | what is | what | how's | how is) the weather [like] [today | outside | right now | now]",
+            "(what's | what is | what) the (forecast | temperature) [today | for today | outside | right now]",
             "(<show> | give me | tell me | read me) [the] weather [report | forecast]",
             "(what's | what is) it like outside",
             "how (hot | cold | warm) is it [outside] [today]",
@@ -145,7 +145,8 @@
             "(change | update | manage | edit) [my] (notifications | alerts | profile)",
             "[<show>] my profile",
             "(set up | turn on | turn off) [text] alerts",
-            "where are [my | the] settings",
+            "where [are] (my | the) settings",
+            "where are settings",
             "(go | switch to | turn on | sign up for) paperless [statements]"
         ]},
         {"id": "help", "description": "get spoken help - what you can say now (the page's commands, an open question's answers, and the main commands)", "examples": ["help", "what can I say"], "phrases": [
@@ -163,6 +164,7 @@
             "what are my options",
             "[<show>] [the] help page",
             "what are [all] [the] [voice] commands",
+            "what the [voice] commands",
             "what commands (are there | can I use | do you know)",
             "[<show>] [all] [the] [voice] commands",
             "list [the | all] [the] [voice] commands",
@@ -228,7 +230,7 @@
             "greetings"
         ]},
         {"id": "howAreYou", "description": "ask the voice assistant how it is", "examples": ["how are you"], "phrases": [
-            "[(hello | hi | hey) [there]] how are you [doing] [today]",
+            "[(hello | hi | hey) [there]] how [are] you [doing] [today]",
             "[(hello | hi | hey) [there]] how's it going",
             "how are things [going]",
             "how have you been",
@@ -245,7 +247,7 @@
         {"id": "compliment", "description": "compliment the voice assistant", "examples": ["good job"], "phrases": [
             "(good | great | nice) (job | work)",
             "well done",
-            "(you're | you are) (awesome | amazing | great | the best | so smart | so helpful | very helpful | brilliant | wonderful)",
+            "(you're | you are | you) (awesome | amazing | great | the best | so smart | so helpful | very helpful | brilliant | wonderful)",
             "(that's | that was) (great | awesome | amazing | perfect | excellent)",
             "I love you"
         ]},
@@ -258,7 +260,7 @@
             "I'm (done | all done) [for now | for today]"
         ]},
         {"id": "frustration", "description": "the person is frustrated with, or insults, the voice assistant", "examples": ["you're useless"], "phrases": [
-            "(you're | you are) (stupid | dumb | useless | an idiot | terrible | the worst | hopeless | broken | [so] annoying)",
+            "(you're | you are | you) (stupid | dumb | useless | an idiot | terrible | the worst | hopeless | broken | [so] annoying)",
             "(stupid | dumb | useless) (computer | machine | thing | robot | website | site | assistant)",
             "this is (stupid | dumb | useless | ridiculous | annoying | terrible)",
             "you suck",
