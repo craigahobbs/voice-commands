@@ -35,7 +35,7 @@
 // or phrases is a page that isn't said - a context for its children (a page reached from another, without that page's
 // commands): its regular expression never matches.
 
-import {CommandChooser, normalizeText} from '../lib/chooser.js';
+import {COMMANDS_FORMAT, CommandChooser, normalizeText} from '../lib/chooser.js';
 import {readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {setPronouncer, textToPhrases} from 'picovox/lib/lexicon.js';
 import {basename} from 'node:path';
@@ -539,6 +539,7 @@ export function compileCommands(tree) {
         (answer ? `^(?:${alternation(patterns, gaps)})$` : `^${prefixRegex}(?:${alternation(patterns, gaps)})${suffixRegex}$`);
 
     const compiled = {
+        'format': COMMANDS_FORMAT,
         'commands': commands.map(({id, parent, examples, patterns, answer}) => {
             const exact = patterns.length > 0 ? textRegex(patterns, false, answer) : '(?!)';
             const loose = patterns.length > 0 ? textRegex(patterns, true, answer) : exact;

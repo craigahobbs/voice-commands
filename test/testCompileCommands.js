@@ -70,6 +70,7 @@ test('a command tree - the commands, their help, slots, lists, and examples', ()
         ['balance', null], ['details', 'balance'], ['send', null], ['paint', null], ['yes', 'yesNo'], ['no', 'yesNo']
     ]);
     assert.deepEqual(compiled.help, {'balance': 'check your balance', 'yesNo': 'say yes or no'});
+    assert.equal(compiled.format, 1);
     assert.deepEqual(compiled.slots, [{'name': 'amount', 'min': 1, 'max': 500}, {'name': 'count', 'min': 1, 'max': 9}]);
     assert.deepEqual(compiled.lists, [{'name': 'payee', 'values': ['Mom', 'Dad']}, {'name': 'color', 'values': ['red', 'blue']}]);
     assert.deepEqual(compiled.commands.map(({examples}) => examples), [

@@ -187,6 +187,7 @@ function record(voice) {
 
 // The compiled commands - the bank's, in part
 const COMMANDS = {
+    'format': 1,
     'commands': [
         {'id': 'home', 'parent': null}, {'id': 'help', 'parent': null}, {'id': 'transfer', 'parent': null},
         {'id': 'cancelTransfer', 'parent': 'transfer'}, {'id': 'yes', 'parent': 'yesNo'}, {'id': 'no', 'parent': 'yesNo'}
@@ -222,11 +223,16 @@ test('the commands and options', () => {
     const custom = new VoiceCommands(COMMANDS, {'bargeIn': false, 'echoCancellation': false, 'deviceId': 'usb', 'stopCommands': ['home']});
     assert.deepEqual([custom.bargeIn, custom.echoCancellation, custom.deviceId], [false, false, 'usb']);
 
-    // The compiled commands - not the module, its URL, or nothing - and stop commands that are commands
-    for (const commands of [{'default': COMMANDS}, 'demo/commands.js', null, undefined]) {
+    // The compiled commands - not the module, its URL, nothing, commands.json (not compiled), or another version's format
+    // - and stop commands that are commands
+    const notCompiled = {'commands': [{'id': 'home', 'phrases': ['go home']}]};
+    for (const commands of [{'default': COMMANDS}, 'demo/commands.js', null, undefined, notCompiled, {...COMMANDS, 'format': 0}]) {
         assert.throws(
             () => new VoiceCommands(commands),
-            new TypeError("VoiceCommands: the commands are the compiled commands - the module's default export")
+            new TypeError(
+                "VoiceCommands: the commands are the compiled commands - the module's default export, compiled by this " +
+                "version's voice-commands-compile"
+            )
         );
     }
     assert.throws(
