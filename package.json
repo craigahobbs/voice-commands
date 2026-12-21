@@ -1,7 +1,7 @@
 {
     "type": "module",
     "name": "voice-commands",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Voice commands for web pages - speech recognition in the page, in pure JavaScript",
     "keywords": [
         "voice-commands",
