@@ -1,79 +1,96 @@
-# Voice commands for static web sites
+# Voice Commands
 
+[![npm](https://img.shields.io/npm/v/voice-commands)](https://www.npmjs.com/package/voice-commands)
+[![GitHub](https://img.shields.io/github/license/craigahobbs/voice-commands)](https://github.com/craigahobbs/voice-commands/blob/main/LICENSE)
 [![Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/badge.svg)](https://craigahobbs.github.io/responsible-maintenance/)
 
-A static web page you can talk to. It listens to the microphone for a site's fixed set of commands: it hears each
-utterance as text, with a small speech recognizer that favors the site's phrases, and acts on the command whose
-phrase patterns match the text. Commands can take numbers ("transfer 50 dollars"). Speech recognition runs in the
-page, in a worker, in plain JavaScript (no WebAssembly, no WebGPU) - [PicoHear](https://github.com/craigahobbs/picohear),
-1.4 MB served. No audio leaves the computer.
+**Voice commands for web pages - speech recognition in the page, in plain JavaScript.**
 
-The demo site is "Demo Bank", a fictional bank with no real accounts. Say "show me my account balance" and it says
-"Please sign in first"; say "sign in" and it continues. Say "transfer 500 dollars to Mom", or "what's the weather" -
-the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for your location). It says what it does in a female voice, with
-[PicoVox](https://github.com/craigahobbs/picovox) (speech synthesis in the page, also plain JavaScript).
+A web page you can talk to. It listens to the microphone for a site's fixed set of commands: it hears each utterance as
+text, with a small speech recognizer that favors the site's phrases, and acts on the command whose phrase patterns match
+the text. Commands can take numbers and names ("transfer 50 dollars to Mom"), a page can ask a question and hear the
+answer, and it can take dictation. Speech recognition runs in the page, in a worker, in plain JavaScript (no
+WebAssembly, no WebGPU, no server) - [PicoHear](https://github.com/craigahobbs/picohear), 2.8 MB of modules, about 1.7 MB
+served compressed. No audio leaves the computer.
+
+**Try it:** [Demo Bank](https://craigahobbs.github.io/voice-commands/) is a fictional bank with no real accounts. Say
+"show me my account balance" and it says "Please sign in first"; say "sign in" and it continues. Say "transfer 500
+dollars to Mom", or "what's the weather" - the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for
+your location). It says what it does in a female voice, with [PicoVox](https://github.com/craigahobbs/picovox) (speech
+synthesis in the page, also plain JavaScript).
 
 
-## Run it
-
-```sh
-make run
-```
-
-Open http://localhost:8000/demo/ and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
-the network too (`BIND=127.0.0.1` for this computer only), so another device can load the page at the computer's
-address - but not listen. For that, use HTTPS:
+## Installation
 
 ```sh
-make run-https
+npm install voice-commands
 ```
 
-It makes a self-signed certificate for the computer's network address (`build/https/`), and serves at
-https://192.168.1.66:8443/demo/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
-once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit this website".
+Voice commands is ESM-only. A site has two parts: its commands, compiled when the site is built (`voice-commands-compile`,
+which needs Node.js 22 or later), and the page, which imports the compiled commands and listens. It installs PicoHear
+(the hearing) and PicoVox (the compiler's pronunciations - and a voice for the page's replies, if you want one).
 
-`make run` compiles the demo's `demo/commands.json` to `demo/commands.js`, and installs PicoHear and PicoVox
-(`npm install`). You need
-Node.js 22 or later and Python 3 (for `http.server`). Until PicoHear is published, it comes from a checkout beside this
-one (`../picohear`); npm copies it into `node_modules` (`install-links`, in `.npmrc`), so the directory has no links,
-and make copies it again when it changes.
-
-To publish the site, run `make app`, then upload `build/app/` to any static host: the demo (`demo/`), the library
-(`lib/`), and PicoHear and PicoVox (in `node_modules/`, as the page's import map has them). The generated files are not
-in git. PicoHear's model is in its code - a 2.8 MB module, 1.7 MB with brotli or gzip.
+**Browsers.** The page needs a secure context for the microphone (HTTPS, or localhost), module workers, and
+`AudioWorklet` - and import maps, without a bundler. Current Chrome, Edge, Safari, and Firefox have them; it is developed
+and tested in Chrome (see Results), and Safari and Firefox are not tested.
 
 
-## How it works
+## Use It in a Page
 
-- **Hearing** ([PicoHear](https://github.com/craigahobbs/picohear), MIT License). A 1 MB network (4-bit weights)
-  hears speech sounds (phones) every 20 ms, and a decoder finds the words - 40,000 of them, with a language model -
-  written as text, numbers in digits: "transfer 75 dollars to mom". It hears a whole utterance when it ends, in about
-  5% of the utterance's length.
-- **Expected phrases.** `tools/compileCommands.js` expands the phrase patterns into the site's expected phrases - its
-  commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
-  phrase model (the compiled commands module): each word's phones (PicoVox's pronunciation), and how often each word follows
-  another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
-  suffix's first ("help please"), less often than the command ends. The recognizer mixes it into its language model,
-  so a command's words are heard more readily than others; a word that is only in the patterns (a name) is added to
-  its vocabulary.
-- **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
-  from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
-  values: `{amount: 500, payee: "Mom"}`.
-- **Context.** Commands under a page's command are active only on that page (and the pages under it). Only the active
-  commands match.
-- **Help** (`spokenHelp` in `lib/chooser.js`). What can be said now, as a sentence - from each command's and
-  question's `help`: an open question's answers, then the page's commands, then the top-level ones.
-- **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
-  acts.
-- **Spoken replies.** The demo says what it does, in the response styles on now (see below). Its own words are taken
-  out of what's heard over it (see Talking over her) - keep replies short: a person waits for one to end, and what
-  they say over it is heard less well.
-- **Dictation** (`lib/listener.js`). A page can also take free speech - a message, say (see Dictation below). The
-  recognizer then hears the utterance a second time as general speech, without the site's phrases: PicoHear keeps the
-  network's last pass, so only its decoder runs again.
+Compile the site's `commands.json` (see Define Commands) to a module - code the page imports, as PicoHear's model is:
+
+```sh
+npx voice-commands-compile commands.json commands.js
+```
+
+```js
+import {VoiceCommands} from 'voice-commands';
+import commands from './commands.js';
+
+const voice = new VoiceCommands(commands);
+voice.addEventListener('transcript', ({detail}) => console.log(detail.text, detail.match));  // every utterance
+voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
+voice.setContext('transactions');  // the current page's command ID
+voice.speaking(text, playback.finished);  // the page is saying text - you can talk over it
+button.onclick = () => voice.start();  // from a click, for microphone permission
+```
+
+A `choice` is the command the transcript matches (`source: "voice"`). `VoiceCommands.microphones()` and the
+`deviceId` option (and property) choose the microphone. `voice.help()` says what can be said now - the open question's
+answers, the page's commands, then the rest. `voice.stop()` stops listening; `voice.cancel()` closes an open question
+or dictation (null).
+
+The compiled commands have their format: `VoiceCommands` takes only what this version's compiler writes - not
+`commands.json` itself - so compile again when you upgrade. A page that isn't a command (`voice.setContext('about')`) has
+the top-level commands alone; a question, an answer, or a dictation command that isn't one of the commands' is an error.
+
+**Errors.** An `error` event has a `code` and a `message`: a start that fails - `insecure` (the microphone needs HTTPS
+or localhost), `denied` (no permission), `microphone` (none, or it failed), or `load` (the worker or PicoHear didn't
+load) - and the next start tries again; a microphone that `disconnected` (listening stops) or went silent (`muted`); and
+an error hearing (`worker` - that utterance is lost, and listening goes on).
+
+**With a bundler**, there is nothing to set up: the worker and the microphone's audio worklet are found by their URLs
+(`new URL('./worker.js', import.meta.url)`), and PicoHear is bundled into the worker. Built with Vite 8 and run in
+Chrome, it loads and listens; other bundlers are not tested.
+
+**Without a bundler**, the page's import map names the packages - and the worker, which has no import map, imports
+PicoHear by the URL the page's map gives it:
+
+```html
+<script type="importmap">
+{"imports": {
+    "picohear": "./node_modules/picohear/lib/index.js",
+    "picovox": "./node_modules/picovox/lib/index.js",
+    "voice-commands": "./node_modules/voice-commands/lib/index.js"
+}}
+</script>
+```
+
+The package exports `VoiceCommands`, `Responses` and `checkResponses` (see Spoken Responses and Styles), and
+`spokenHelp`. `make doc` writes their reference (`build/doc/`).
 
 
-## Define commands
+## Define Commands
 
 `commands.json` holds a site's **choice model** - written by the site's author: who visits, and each command's ID,
 description, and a few examples - and its **match model**: every way people will say each command, as phrase
@@ -121,7 +138,7 @@ that isn't said: its children are active only there, without another page's comm
 without the list's "open item 3").
 
 **Questions.** A site's questions go in `questions`, each with its answers - commands that are active only while the
-page asks that question (see Conversations below):
+page asks that question (see Conversations):
 
 ```json
 "questions": [{"id": "yesNo", "description": "a yes-or-no question", "help": "say yes or no", "answers": [
@@ -141,51 +158,6 @@ patterns, then validate them with spoken audio and iterate. Compile with:
 make commands
 ```
 
-
-## Use it in a page
-
-Compile the site's `commands.json` (see Define commands) to a module - code the page imports, as PicoHear's model is:
-
-```sh
-npx voice-commands-compile commands.json commands.js
-```
-
-```js
-import {VoiceCommands} from 'voice-commands';
-import commands from './commands.js';
-
-const voice = new VoiceCommands(commands);
-voice.addEventListener('transcript', ({detail}) => console.log(detail.text, detail.match));  // every utterance
-voice.addEventListener('choice', ({detail}) => run(detail.id, detail.values));  // act - {amount: 50}
-voice.setContext('transactions');  // the current page's command ID
-voice.speaking(text, playback.finished);  // the page is saying text - you can talk over it
-button.onclick = () => voice.start();  // from a click, for microphone permission
-```
-
-A `choice` is the command the transcript matches (`source: "voice"`). `VoiceCommands.microphones()` and the
-`deviceId` option (and property) choose the microphone. `voice.help()` says what can be said now - the open question's
-answers, the page's commands, then the rest. `voice.stop()` stops listening; `voice.cancel()` closes an open question
-or dictation (null).
-
-**Errors.** An `error` event has a `code` and a `message`: a start that fails - `insecure` (the microphone needs HTTPS
-or localhost), `denied` (no permission), `microphone` (none, or it failed), or `load` (the worker or PicoHear didn't
-load) - and the next start tries again; a microphone that `disconnected` (listening stops) or went silent (`muted`); and
-an error hearing (`worker`).
-
-**Without a bundler**, the page's import map names the packages - and the worker, which has no import map, imports
-PicoHear by the URL the page's map gives it (a bundler resolves it instead):
-
-```html
-<script type="importmap">
-{"imports": {
-    "picohear": "./node_modules/picohear/lib/index.js",
-    "picovox": "./node_modules/picovox/lib/index.js",
-    "voice-commands": "./node_modules/voice-commands/lib/index.js"
-}}
-</script>
-```
-
-The package exports `VoiceCommands`, `Responses` (spoken responses with styles - see below), and `spokenHelp`.
 
 ## Dictation
 
@@ -211,6 +183,7 @@ make every sentence sound like a command. While dictation is open:
 `dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 18% word
 error on people reading books - so show the text, and let the person fix it, where it matters.
 
+
 ## Conversations
 
 A site can ask a question and listen for the answer - while it asks:
@@ -224,7 +197,7 @@ While the question is open, its answers are active along with the other commands
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question - except help, which says the question's answers and leaves it open; and the question closes 8 seconds
 after the page last spoke, without an answer. `voice.answer('yes')` answers from a button. Few answers active means
-accurate answers - in the dev cases, "yes" is 80% correct ("yeah" and "yep" are heard as "yet" or "you"), "no" 93%,
+accurate answers - in the dev cases, "yes" is 78% correct ("yeah" and "yep" are heard as "yet" or "you"), "no" 93%,
 amounts 92% (with the right value), and payees 83%.
 
 The demo's conversations:
@@ -248,7 +221,8 @@ The demo's conversations:
 The caption shows the question with Yes and No buttons. A question closes when you leave the page some other way, so
 a late "yes" can't send a transfer you walked away from.
 
-## Talking over her (barge-in)
+
+## Talking Over Her (Barge-In)
 
 You can answer before she finishes ("Transfer 50 dollars to Mom. Send-" "Yes."), or give a new command: a command or
 answer that acts stops her. The page tells the voice commands what it's saying (`voice.speaking(text, finished)`),
@@ -270,36 +244,28 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 89%, 44% | 88% | 90% | - |
-| -30 dB | 90%, 44% | 90% | 89% | none acted |
-| -20 dB | 80%, 20% | 82% | 92% | 1 acted |
-| -10 dB | 66%, 0% | 78% | 90% | 2 acted |
-| 0 dB (no echo cancellation) | 48%, 0% | 82% | 90% | 1 acted |
+| none (headphones) | 94%, 47% | 93% | 96% | - |
+| -30 dB | 95%, 48% | 95% | 94% | none acted |
+| -20 dB | 87%, 20% | 91% | 95% | none acted |
+| -10 dB | 63%, 0% | 86% | 94% | 2 acted |
+| 0 dB (no echo cancellation) | 48%, 0% | 87% | 94% | 2 acted |
 
-Her echo acted only at -20 dB and louder: her greeting "I'm Demo Bank's voice assistant" heard as "I'm done a bank's
-voice assistant" ("I'm done" is a goodbye) or as a transfer, a weather report as a greeting, and once her spoken help,
-which names commands ("... change your settings"), as settings. The 10 dB raise matters: without it, answers at 60%
-were 81% correct at -30 dB, 12% cut her off, and her echo acted once. In a quiet room (`--noise=-75`: the table's room
-is -55 dBFS), her echo at -30 dB doesn't act either (at -20 dB, her greeting twice), and answers at 60% are 91%
-correct, 42% cutting her off. The louder her echo, the less an answer over her is understood (two voices at
-once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn barge-in off
-with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the microphone while
-the page speaks.
+Her echo acted only at -10 dB and louder: a weather report heard as a greeting, her spoken help, which names commands
+("... change your settings"), as settings, and her holiday greeting ("Happy holidays! I'm Demo Bank's voice assistant")
+as a goodbye. The 10 dB raise matters: without it, answers at 60% were 87% correct at -30 dB, 12% cut her off, and her
+echo acted at -20 dB (her spoken help, twice). In a quiet room (`--noise=-75`: the table's room is -55 dBFS), her echo
+at -30 dB doesn't act either (at -20 dB, her greeting twice), and answers at 60% are 92% correct, 43% cutting her off.
+The louder her echo, the less an answer over her is understood (two voices at once), and above -20 dB, the utterance
+doesn't end until she does - the answer acts as she stops. Turn barge-in off with the demo's "Let me talk over her"
+(Advanced) if she hears herself; `bargeIn: false` ignores the microphone while the page speaks.
 
 **"Stop" over her.** Her own words are taken out of what's heard over her - so "stop" said over help that says "you can
 say stop" would be nothing. The `stopCommands` option lists the commands that stop her: said over her, they act on an
 exact match of all that was heard - on any page, a page without them too - even when she says their words. Her own echo can act, too, so list only commands
 that do no harm when they act - stopping her.
 
-## The demo's voice button
 
-The demo shows one way to present it: a voice button in the header - a microphone orb that turns blue while
-listening, with a ring that follows your voice and bars while it speaks - and captions under it with what it heard
-and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, barge-in ("Let me
-talk over her"), what was heard, and the history.
-
-
-## Spoken responses and styles
+## Spoken Responses and Styles
 
 A site's model has three parts: the **choice model** (what can be said), the **match model** (how it's said), and the
 **responses** (what the site says back). `responses.json` has the site's base responses, by key, and **styles** that
@@ -329,11 +295,12 @@ override some of them:
 - **Speech.** A style's `speech` options (PicoVox's `voice`, `style`, and `rate`) override the base's - the short
   style speaks a little faster.
 - **Checked.** A style may override only the base's keys, using only the base response's `{values}`, and a response
-  has at most 15 words (about five seconds - `maxWords` changes it). `checkResponses` reports the problems, and
-  `make test` checks that the demo says every response and no others.
+  has at most 15 words (about five seconds - `maxWords` changes it). `checkResponses(model)` returns the problems (a
+  site's tests can check its responses with it), `new Responses(model)` throws them, and `make test` checks that the
+  demo says every response and no others.
 
 ```js
-import {Responses} from './lib/responses.js';
+import {Responses} from 'voice-commands';
 
 const responses = new Responses(model, {'styles': ['short']});
 say(responses.text('going', {'page': 'your account balance'}), responses.speech());  // "Your account balance."
@@ -343,28 +310,98 @@ The demo's `?style=` turns on a style, and `?date=2027-01-10` says things as the
 campaign: there, "transfer 50 dollars to savings" gets "Transfer 50 dollars to savings. Happy Save More Month!"
 
 
+## How It Works
+
+- **Hearing** ([PicoHear](https://github.com/craigahobbs/picohear), MIT License). A 1 MB network (4-bit weights)
+  hears speech sounds (phones) every 20 ms, and a decoder finds the words - 40,000 of them, with a language model -
+  written as text, numbers in digits: "transfer 75 dollars to mom". It hears a whole utterance when it ends, in about
+  5% of the utterance's length.
+- **Expected phrases.** `tools/compileCommands.js` expands the phrase patterns into the site's expected phrases - its
+  commands', prefixes', and suffixes', with slot values filled in, and the filler sounds - and makes them into a
+  phrase model (the compiled commands module): each word's phones (PicoVox's pronunciation), and how often each word follows
+  another - a prefix's last word followed by a command's first ("can you transfer"), and a command's last word by a
+  suffix's first ("help please"), less often than the command ends. Each command counts the same, however many phrases
+  it has (its patterns the same, and each pattern's phrases): a transfer's numbers and payees make thousands of phrases,
+  and "help" is one. The recognizer mixes it into its language model,
+  so a command's words are heard more readily than others; a word that is only in the patterns (a name) is added to
+  its vocabulary.
+- **Matching** (`lib/chooser.js`). What was heard is matched to the active commands' regular expressions, compiled
+  from the same patterns - exact phrases first, then patterns with gaps ("... balance"). The match has the slots'
+  values: `{amount: 500, payee: "Mom"}`.
+- **Context.** Commands under a page's command are active only on that page (and the pages under it). Only the active
+  commands match.
+- **Help** (`spokenHelp` in `lib/chooser.js`). What can be said now, as a sentence - from each command's and
+  question's `help`: an open question's answers, then the page's commands, then the top-level ones.
+- **Filler sounds.** "Hmm", "uh", "um" are expected phrases, so they're heard as themselves, and a filler sound never
+  acts.
+- **Spoken replies.** The demo says what it does, in the response styles on now (see Spoken Responses and Styles). Its own words are taken
+  out of what's heard over it (see Talking Over Her) - keep replies short: a person waits for one to end, and what
+  they say over it is heard less well.
+- **Dictation** (`lib/listener.js`). A page can also take free speech - a message, say (see Dictation). The
+  recognizer then hears the utterance a second time as general speech, without the site's phrases: PicoHear keeps the
+  network's last pass, so only its decoder runs again.
+
+
+## The Demo
+
+The demo site (`demo/`) is Demo Bank - this repository's, not the package's. To run it from a checkout:
+
+```sh
+make run
+```
+
+Open http://localhost:8000/demo/ and click "Turn on voice". The microphone needs `localhost` or HTTPS. `make run` serves to
+the network too (`BIND=127.0.0.1` for this computer only), so another device can load the page at the computer's
+address - but not listen. For that, use HTTPS:
+
+```sh
+make run-https
+```
+
+It makes a self-signed certificate for the computer's network address (`build/https/`), and serves at
+https://192.168.1.66:8443/demo/ (your address - `HOST=...`, `HTTPS_PORT=...`). Each device warns about the certificate
+once: in Chrome, "Advanced" and "Proceed"; in Safari, "Show Details" and "visit this website".
+
+`make run` compiles the demo's `demo/commands.json` to `demo/commands.js`, and installs PicoHear and PicoVox
+(`npm install`). You need Node.js 22 or later and Python 3 (for `http.server`).
+
+To publish the site, run `make app`, then upload `build/app/` to any static host: the demo (`demo/`), the library
+(`lib/`), and PicoHear and PicoVox (in `node_modules/`, as the page's import map has them). The generated files are not
+in git. PicoHear's model is in its code - 2.8 MB of modules, about 1.7 MB with brotli or gzip.
+
+**The voice button.** The demo shows one way to present voice commands: a voice button in the header - a microphone
+orb that turns blue while listening, with a ring that follows your voice and bars while it speaks - and captions under
+it with what it heard and what it said, for a few seconds. The "Advanced" panel (collapsed at first) has the microphone, barge-in ("Let me
+talk over her"), what was heard, and the history.
+
+
 ## Results
 
-Measured on an Apple M3 Max, with PicoHear's network trained only on speech whose license allows it (people reading, and
-PicoVox's, Phonon's, and Kokoro's voices). The test voices are macOS's synthetic English voices - PicoHear never trained
-on them: 8 accents by default, and 28 (including the older robotic ones) for held-out measurements. An earlier
-PicoHear network, which trained on other macOS voices (their license is for personal, non-commercial use), heard these voices
-better - its results are in parentheses.
+Measured on an Apple M3 Max, with PicoHear 1.0 - its network trained only on speech whose license allows it (people
+reading, and PicoVox's, Phonon's, and Kokoro's voices). The test voices are macOS's synthetic English voices - PicoHear
+never trained on them: 8 accents by default, and 28 (including the older robotic ones) for held-out measurements. An
+earlier PicoHear network, which trained on other macOS voices (their license is for personal, non-commercial use), heard
+these voices better - its results are in parentheses (measured when the phrase model counted each phrase, not each
+command, the same).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the settings
-commands, the social commands, and answers; 8 voices): 87.4% correct (92.1%), 7 of 2,416 a wrong command, and 3 of 512
-"none" cases acted (2) - "how much money do you have" heard as "how much money do I have", "can you hear me" as "can you
-home", and "um" as "no". By voice, from 73% (Grandma, UK) to 96% (Samantha, US). The misses are mishearings - a plural's
-ending ("withdrawals" heard as "withdrawal"), and short words: "help" (87% correct) as "hell", "thank you" as "send
-you", "yeah" and "yep" as "yet"; the social commands are 61-92% correct. Moonshine streaming tiny (44M parameters, 49
-MB), which this replaced, was 95% correct, scoring the audio against the phrases.
+commands, the social commands, and answers; 8 voices): 89.8% correct (92.1%), 8 of 2,416 a wrong command or value, and 6
+of 512 "none" cases acted (2) - "hold on" heard as "well done" by two voices, "can you hear me" as "can you home", and
+"um" as "no". By voice, from 77% (Grandma, UK) to 97% (Samantha, US). The misses are mishearings, mostly of short words:
+"thank you" as "send you", "yeah" and "yep" as "yet", "help" (91% correct) as "huh", "show all" as "show"; the social
+commands are 66-95% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95% correct,
+scoring the audio against the phrases.
 
 **Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
 match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 57% acted on correctly (66%), 2% a
+balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 60% acted on correctly (66%), 2% a
 wrong command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The older robotic voices are the hardest
-(Kathy 41%, Ralph 40%); the 8 default voices 62% (64%). Coverage is the lever: Moonshine's measurements
+(Kathy 44%, Fred 47%, Ralph 48%); the 8 default voices 65% (64%). Coverage is the lever: Moonshine's measurements
 found the match model contains 70% of the held-out phrasings, and the phrasings it lacks almost never work.
+
+**The phrase model's weights.** Each command counts the same in the phrase model, not each phrase: counted by the
+phrase, three of four began with a transfer's words, and "thank you" was heard as "send 2" - a transfer. The change
+took the held-out cases from 57% to 60% and the dev cases from 87.2% to 88.8%, before the match model changed.
 
 **Numbers.** "Transfer 75 dollars to Mom" is heard as "transfer 75 dollars to mom" - the recognizer writes numbers in
 digits. A test match model of bets and volume (`test/models/slots.json`) is 89% correct with 8 voices (93%;
@@ -380,6 +417,7 @@ session's utterances are correct: balance (redirected to sign-in), sign in, tran
 action), "transfer 75 dollars to Mom" and "never mind" over its question, "transfer money" with "what can I say"
 (help, the question left open), "twenty dollars", "to my dad", and "yes", "what can I do here", and log out. The barge-in
 session's 6 are correct. Safari and Firefox are not tested.
+
 
 ## Limits
 
@@ -413,10 +451,12 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 - **`node tools/validate.js <cases.json>`** - validates a match model: static checks, the text matcher, then the
   cases spoken by macOS voices (8 by default, `--voices=all` for 28), heard and matched - with the failing phrases and
   what was heard. `--commands=<file>` (repeatable) compares match models. Spoken audio is cached in `build/cache/`.
-- **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see above).
-- **`make validate`** - validates the demo's match model (`demo/commands.json`) with its dev cases (`test/bank-dev.json`), 8 voices: it
-  passes with 90% correct and at most 1% of the "none" cases acted (about five minutes - PicoHear's current network,
-  87% and 0.6%, doesn't pass; an earlier one did, 92% and 0.4%).
+- **`node tools/echo.js`** - measures barge-in: answers over her voice, at several echo levels (see Talking Over Her).
+- **`make validate`** - validates the demo's match model (`demo/commands.json`) with its dev cases
+  (`test/bank-dev.json`), 8 voices: it passes with 90% correct and at most 1% of the "none" cases acted (under a minute
+  once the speech is cached, about five the first time). It is just short of passing - 89.8%, and 1.2% (6 cases) - and
+  what's left are mishearings; an earlier PicoHear network, which had trained on other macOS voices, passed (92% and
+  0.4%).
 - **`make heldout`** - measures it on the held-out cases (`test/bank-heldout.json`), 28 voices. Don't read the
   held-out cases when writing patterns, or they stop measuring anything.
 - **`make browser-test`** - runs scripted sessions in headless Chrome, with a WAV file as the microphone (macOS): the
@@ -451,5 +491,3 @@ make commit      # tests, lint, docs, 100% coverage, and the site (build/app/)
 MIT - see `LICENSE`. [PicoHear](https://github.com/craigahobbs/picohear) and
 [PicoVox](https://github.com/craigahobbs/picovox) are MIT License; PicoHear's model card has its training data's
 licenses.
-
-

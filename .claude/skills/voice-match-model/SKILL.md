@@ -3,7 +3,7 @@ name: voice-match-model
 description: Write, improve, and validate a voice-commands match model - the phrase patterns in a site's commands.json - from its choice model (each command's description and a few examples). Use when adding or changing a site's voice commands, when spoken commands are missed or trigger wrongly, or when asked to make or test a match model.
 ---
 
-# Writing a voice match model
+# Writing a Voice Match Model
 
 A site's `commands.json` holds two things:
 
@@ -17,7 +17,7 @@ The match model is only as good as its tests, so writing one means writing its t
 spoken audio before you're done.
 
 
-## How matching works - what it means for patterns
+## How Matching Works - What It Means for Patterns
 
 The page has a small speech recognizer (PicoHear). When someone stops speaking:
 
@@ -38,6 +38,9 @@ So:
   compiler prints the count) so compiling stays quick - prefer a few separate patterns to long chains of optional
   groups (`[<show>] [my | the] [recent] (...)` multiplies fast). One prefix and one suffix at most: "okay, can you
   show..." isn't covered.
+- **Each command counts the same** in the expected phrases, however many phrases it has - its patterns the same, and
+  each pattern's phrases. A command's short, common form is one of a few phrases in a pattern of its own (`help [me]
+  [out]`), and one of hundreds in a long pattern's.
 - **Short commands are the hardest to hear.** A one-word command ("bet", "fold", "help") is misheard more than a
   phrase; give people longer ways to say it, too.
 - **Endings get lost.** The recognizer often drops a word's ending - "withdrawals" heard as "withdrawal", "what I
@@ -55,7 +58,7 @@ So:
   is the withdrawals filter, it does nothing on the home page.
 
 
-## Pattern syntax
+## Pattern Syntax
 
 | Syntax | Meaning | Example |
 | --- | --- | --- |
@@ -96,9 +99,9 @@ Otherwise the page can't tell "save 50 dollars" from "transfer 50 dollars" (whic
 ("Mom"). Think of regional words (British voices say "mum") and the forms with "my" and "the".
 
 
-## The procedure
+## The Procedure
 
-### 1. Model the users
+### 1. Model the Users
 
 Read the choice model and write down, briefly, before any patterns:
 
@@ -112,7 +115,7 @@ Read the choice model and write down, briefly, before any patterns:
   transactions", "take me to settings"), questions ("what's my balance"), wants ("I want to transfer money"),
   polite ("can you please..."), and filler ("okay, show...").
 
-### 2. Write the development cases - before the patterns
+### 2. Write the Development Cases - Before the Patterns
 
 Write `test/<site>-dev.json`: about 10 to 15 phrasings per command, spread over the forms above, plus 30 or more
 "none" cases - **near misses** that use the site's words but aren't commands ("I should check my balance later",
@@ -137,7 +140,7 @@ spoken pass, write a second batch of phrasings from the user model (not by readi
 in"), the terse forms ("stop", "let me in"), and the ways people ask how to do something ("how do I transfer
 money"). If you can start another agent, have it write the second batch.
 
-### 3. Write the match model
+### 3. Write the Match Model
 
 - `words` - the site's shared groups: verbs of showing and going ("show [me] | let me see | pull up | take me to |
   open | go to"), and noun synonyms.
@@ -153,7 +156,7 @@ money"). If you can start another agent, have it write the second batch.
   around common words ("... help ..." fires on "can you help me carry the groceries"). The none cases test this.
 - **Slots** with realistic ranges, as the examples have them.
 
-### 4. Validate - and iterate
+### 4. Validate - and Iterate
 
 Compile, then test: text first (instant), then spoken (minutes).
 
@@ -178,7 +181,7 @@ The targets (the validator's pass/fail): correct at least 90% (`--min-correct`),
 (`--max-false`). Iterate until the dev cases pass or the remaining failures are mishearings - then do the coverage
 check above.
 
-### 5. Measure on held-out cases, and report
+### 5. Measure on Held-Out Cases, and Report
 
 ```sh
 node tools/validate.js test/<site>-heldout.json --voices=all --commands=<old commands.json> --commands=commands.json
