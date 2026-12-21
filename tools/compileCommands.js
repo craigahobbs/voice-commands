@@ -118,7 +118,7 @@ export function parsePattern(pattern, words = {}, depth = 0) {
                 throw new Error(`Unexpected "${symbol}" in phrase "${pattern}"`);
             } else if (symbol.startsWith('<')) {
                 const name = symbol.slice(1, -1);
-                if (!(name in words)) {
+                if (!Object.hasOwn(words, name)) {
                     throw new Error(`Unknown word group "${name}" in phrase "${pattern}"`);
                 }
                 sequence.push({'options': [parsePattern(words[name], words, depth + 1)], 'optional': false});
@@ -275,7 +275,7 @@ function expectedPhrases(patterns, words, lists) {
         let values;
         if (slot[4] !== undefined) {
             values = [''];
-        } else if (slot[1] in listValues) {
+        } else if (Object.hasOwn(listValues, slot[1])) {
             values = listValues[slot[1]];
         } else {
             const [low, high] = [Number(slot[2]), Number(slot[3])];
@@ -369,7 +369,7 @@ function checkType(value, type, where, path = '') {
         const named = typeof value.id === 'string' && value.id !== '';
         const place = named ? `${type.name[0].toUpperCase()}${type.name.slice(1)} "${value.id}"` : at;
         for (const key of Object.keys(value)) {
-            if (!(key in type.keys)) {
+            if (!Object.hasOwn(type.keys, key)) {
                 const keys = Object.keys(type.keys);
                 const known = `${keys.slice(0, -1).join(', ')}, and ${keys.at(-1)}`;
                 throw new Error(`${place} has the unknown key "${key}" - ${article} ${type.name} has ${known}`);

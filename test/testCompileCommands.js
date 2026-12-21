@@ -51,6 +51,7 @@ test('phrase patterns - optional words, choices, word groups, and gaps', () => {
     assert.deepEqual(parsePattern('to {payee}'), [{'word': 'to'}, {'word': '{payee}'}]);
 
     assert.throws(() => expandPhrase('<nope>'), /^Error: Unknown word group "nope" in phrase "<nope>"$/);
+    assert.throws(() => expandPhrase('<constructor>'), /^Error: Unknown word group "constructor" in phrase "<constructor>"$/);
     assert.throws(() => expandPhrase('(a | b'), /^Error: Expected "\)" in phrase "\(a \| b"$/);
     assert.throws(() => expandPhrase('[a)'), /^Error: Expected "]" in phrase "\[a\)"$/);
     assert.throws(() => expandPhrase('a ] b'), /^Error: Unexpected "]" in phrase "a ] b"$/);
@@ -135,6 +136,13 @@ test('a command tree - the expected phrases, and how their words follow each oth
 });
 
 
+test('a command tree - a slot named as an object\'s own key is a number slot', () => {
+    const compiled = compileCommands({'commands': [{'id': 'bet', 'phrases': ['bet {constructor:1-5}']}]});
+    assert.deepEqual(compiled.slots, [{'name': 'constructor', 'min': 1, 'max': 5}]);
+    assert.deepEqual(new CommandChooser(compiled).matchText('bet 3'), {'id': 'bet', 'exact': true, 'values': {'constructor': 3}});
+});
+
+
 test('a command tree - a page that isn\'t said, a context for its child commands', () => {
     const compiled = compileCommands({
         'prefixes': ['please'],
@@ -198,6 +206,8 @@ test('a command tree\'s errors', () => {
         [commands({'id': 7, 'phrases': ['x']}), 'The command tree: commands[0].id is a number, not a string'],
         [commands({'id': 'a', 'phrase': ['x']}), 'Command "a" has the unknown key "phrase" - a command has id, description, help, ' +
             'examples, phrases, and commands'],
+        [commands({'id': 'a', 'phrases': ['x'], 'constructor': 'y'}), 'Command "a" has the unknown key "constructor" - a command has id, ' +
+            'description, help, examples, phrases, and commands'],
         [commands({'id': 'a', 'phrases': ['x', 5]}), 'Command "a": phrases[1] is a number, not a string'],
         [commands({'id': 'a', 'commands': [{'id': 'b', 'phrases': 'x'}]}), 'Command "b": phrases is a string, not a list'],
         [commands({'id': 'a', 'commands': [{'phrases': ['x']}]}), 'Command "a": commands[0] has no "id"'],

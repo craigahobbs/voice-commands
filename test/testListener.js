@@ -136,11 +136,12 @@ test('spoken help says what can be said now', () => {
         'You can say an amount, like 50 dollars, or cancel the transfer.');
     assert.equal(spokenHelp(compiled, {'context': 'balance', 'question': 'yesNo'}), 'You can say yes or no.');
 
-    // A nested page (its commands, then its parent's), a question without help, and nothing to say
+    // A nested page (its commands, then its parent's), a question without help, and nothing to say - a command without
+    // help isn't mentioned, whatever its ID (an object's own key, "constructor")
     const tree = {
         'commands': [
             {'id': 'a', 'parent': null}, {'id': 'b', 'parent': 'a'}, {'id': 'c', 'parent': 'b'}, {'id': 'd', 'parent': 'a'},
-            {'id': 'e', 'parent': null}, {'id': 'answer', 'parent': 'q'}
+            {'id': 'e', 'parent': null}, {'id': 'constructor', 'parent': null}, {'id': 'answer', 'parent': 'q'}
         ],
         'help': {'a': 'do a', 'b': 'do b', 'c': 'do c', 'd': 'do d'}
     };
