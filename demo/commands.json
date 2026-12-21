@@ -246,7 +246,6 @@
         ]},
         {"id": "compliment", "description": "compliment the voice assistant", "examples": ["good job"], "phrases": [
             "(good | great | nice) (job | work)",
-            "well done",
             "(you're | you are | you) (awesome | amazing | great | the best | so smart | so helpful | very helpful | brilliant | wonderful)",
             "(that's | that was) (great | awesome | amazing | perfect | excellent)",
             "I love you"

@@ -1,7 +1,7 @@
 {
     "type": "module",
     "name": "picohear",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "PicoHear - English speech recognition in pure JavaScript: a two-megabyte model, built in - no dependencies",
     "keywords": [
         "speech-recognition",
