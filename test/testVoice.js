@@ -301,7 +301,7 @@ test('loading - once, with the context; an error', async () => {
 
     // The worker's module doesn't load - an error event, not a message
     assert.equal(browser.workers[1].fail(), true);
-    await assert.rejects(again, {'message': /^Could not start the voice commands' worker \(.*\/lib\/worker\.js\)$/});
+    await assert.rejects(again, {'message': /^Could not start the voice commands' worker \(worker\.js, from file:.*\/lib\/voice\.js\)$/});
     assert.equal(browser.workers[1].terminated, true);
     assert.equal(browser.workers[1].fail(), true);
 
