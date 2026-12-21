@@ -182,7 +182,7 @@ make every sentence sound like a command. While dictation is open:
 - it and a question are never open together - each closes the other - and it closes when listening stops (null).
 
 `voice.answerDictation(text)` gives it typed text. Each transcript has the dictated text (`dictation`, null if none), and the
-`dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 18% word
+`dictation` event says when it opens and closes (`{open, text}`). PicoHear's general recognition is rough - 16% word
 error on people reading books - so show the text, and let the person fix it, where it matters.
 
 
@@ -199,8 +199,8 @@ While the question is open, its answers are active along with the other commands
 (as an `answer` event, not a `choice`); another command closes the question (null) and acts, so a person can ignore
 the question - except help, which says the question's answers and leaves it open; and the question closes 8 seconds
 after the page last spoke, without an answer. `voice.answer('yes')` answers from a button. Few answers active means
-accurate answers - in the dev cases, "yes" is 78% correct ("yeah" and "yep" are heard as "yet" or "you"), "no" 93%,
-amounts 92% (with the right value), and payees 83%.
+accurate answers - in the dev cases, "yes" is 81% correct ("yeah" and "yep" are heard as "yet" or "you"), "no" 93%,
+amounts 92% (with the right value), and payees 84%.
 
 The demo's conversations:
 
@@ -246,20 +246,21 @@ to 4 questions), through the page's listening pipeline and its rule for acting:
 
 | Her echo | Answers at 60% (correct, and cut her off) | as she ends | after her | Her 81 responses and 4 helps alone |
 | --- | --- | --- | --- | --- |
-| none (headphones) | 94%, 47% | 93% | 96% | - |
-| -30 dB | 95%, 48% | 95% | 94% | none acted |
-| -20 dB | 87%, 20% | 91% | 95% | none acted |
-| -10 dB | 63%, 0% | 86% | 94% | 2 acted |
-| 0 dB (no echo cancellation) | 48%, 0% | 87% | 94% | 2 acted |
+| none (headphones) | 97%, 48% | 97% | 97% | - |
+| -30 dB | 97%, 49% | 97% | 98% | none acted |
+| -20 dB | 90%, 21% | 96% | 98% | none acted |
+| -10 dB | 66%, 0% | 88% | 97% | 2 acted |
+| 0 dB (no echo cancellation) | 49%, 0% | 91% | 98% | 2 acted |
 
-Her echo acted only at -10 dB and louder: a weather report heard as a greeting, her spoken help, which names commands
-("... change your settings"), as settings, and her holiday greeting ("Happy holidays! I'm Demo Bank's voice assistant")
-as a goodbye. The 10 dB raise matters: without it, answers at 60% were 87% correct at -30 dB, 12% cut her off, and her
-echo acted at -20 dB (her spoken help, twice). In a quiet room (`--noise=-75`: the table's room is -55 dBFS), her echo
-at -30 dB doesn't act either (at -20 dB, her greeting twice), and answers at 60% are 92% correct, 43% cutting her off.
-The louder her echo, the less an answer over her is understood (two voices at once), and above -20 dB, the utterance
-doesn't end until she does - the answer acts as she stops. Turn barge-in off with the demo's "Let me talk over her"
-(Advanced) if she hears herself; `bargeIn: false` ignores the microphone while the page speaks.
+Her echo acted only at -10 dB and louder: her spoken help, which names commands ("... change your settings"), as
+settings (twice), and her holiday greetings ("Happy holidays! I'm Demo Bank's voice assistant") as a greeting and a
+goodbye. The 10 dB raise matters: without it, answers at 60% were 89% correct at -30 dB, 13% cut her off, and her echo
+acted at -30 dB (a weather report, and her spoken help) and at -20 dB (her spoken help, twice). In a quiet room
+(`--noise=-75`: the table's room is -55 dBFS), her echo at -30 dB doesn't act either (at -20 dB, her greetings, twice),
+and answers at 60% are 97% correct, 43% cutting her off. The louder her echo, the less an answer over her is understood
+(two voices at once), and above -20 dB, the utterance doesn't end until she does - the answer acts as she stops. Turn
+barge-in off with the demo's "Let me talk over her" (Advanced) if she hears herself; `bargeIn: false` ignores the
+microphone while the page speaks.
 
 **"Stop" over her.** Her own words are taken out of what's heard over her - so "stop" said over help that says "you can
 say stop" would be nothing. The `stopCommands` option lists the commands that stop her: said over her, they act on an
@@ -379,7 +380,7 @@ talk over her"), what was heard, and the history.
 
 ## Results
 
-Measured on an Apple M3 Max, with PicoHear 1.0 - its network trained only on speech whose license allows it (people
+Measured on an Apple M3 Max, with PicoHear 1.0.1 - its network trained only on speech whose license allows it (people
 reading, and PicoVox's, Phonon's, and Kokoro's voices). The test voices are macOS's synthetic English voices - PicoHear
 never trained on them: 8 accents by default, and 28 (including the older robotic ones) for held-out measurements. An
 earlier PicoHear network, which trained on other macOS voices (their license is for personal, non-commercial use), heard
@@ -387,31 +388,31 @@ these voices better - its results are in parentheses (measured when the phrase m
 command, the same).
 
 **Development cases** (`test/bank-dev.json`, written with the match model - with amounts, payees, weather, the settings
-commands, the social commands, and answers; 8 voices): 89.8% correct (92.1%), 8 of 2,416 a wrong command or value, and 6
-of 512 "none" cases acted (2) - "hold on" heard as "well done" by two voices, "can you hear me" as "can you home", and
-"um" as "no". By voice, from 77% (Grandma, UK) to 97% (Samantha, US). The misses are mishearings, mostly of short words:
-"thank you" as "send you", "yeah" and "yep" as "yet", "help" (91% correct) as "huh", "show all" as "show"; the social
-commands are 66-95% correct. Moonshine streaming tiny (44M parameters, 49 MB), which this replaced, was 95% correct,
-scoring the audio against the phrases.
+commands, the social commands, and answers; 8 voices): 91.4% correct (92.1%), 8 of 2,416 a wrong command or value, and 2
+of 512 "none" cases acted (2) - "can you hear me" heard as "can you home", and "um" as "no" ("well done" isn't a
+compliment: "hold on" was heard as it by two voices). By voice, from 83% (Grandma, UK) to 97% (Samantha, US). The misses
+are mishearings, mostly of short words: "thank you" as "send you", "yeah" and "yep" as "yet", "help" (92% correct) as
+"huh", "show all" as "so long"; the social commands are 71-95% correct. Moonshine streaming tiny (44M parameters, 49
+MB), which this replaced, was 95% correct, scoring the audio against the phrases.
 
-**Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the
-match model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my
-balance later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 60% acted on correctly (66%), 2% a
-wrong command, and no "none" remark acted (Moonshine: 60%, 1%, and 1%). The older robotic voices are the hardest
-(Kathy 44%, Fred 47%, Ralph 48%); the 8 default voices 65% (64%). Coverage is the lever: Moonshine's measurements
-found the match model contains 70% of the held-out phrasings, and the phrasings it lacks almost never work.
+**Held-out phrasings.** An agent that saw only the choice model (each command's description and examples, not the match
+model) wrote 189 phrasings of the 13 commands and 40 "none" remarks, including traps like "I should check my balance
+later" (`test/bank-heldout.json`). Spoken by 28 voices, 6,412 utterances: 63% acted on correctly (66%), 2% a wrong
+command, and 3 of 1,120 "none" remarks acted (Moonshine: 60%, 1%, and 1%). The older robotic voices are the hardest
+(Kathy 48%, Fred 48%, Ralph 50%); the 8 default voices 66% (64%). Coverage is the lever: Moonshine's measurements found
+the match model contains 70% of the held-out phrasings, and the phrasings it lacks almost never work.
 
 **The phrase model's weights.** Each command counts the same in the phrase model, not each phrase: counted by the
 phrase, three of four began with a transfer's words, and "thank you" was heard as "send 2" - a transfer. The change
 took the held-out cases from 57% to 60% and the dev cases from 87.2% to 88.8%, before the match model changed.
 
 **Numbers.** "Transfer 75 dollars to Mom" is heard as "transfer 75 dollars to mom" - the recognizer writes numbers in
-digits. A test match model of bets and volume (`test/models/slots.json`) is 89% correct with 8 voices (93%;
-Moonshine: 79%) - "I'll bet 75" is heard as "I ll bet 75"; its short commands ("bet 50") are the hardest.
+digits. A test match model of bets and volume (`test/models/slots.json`) is 91% correct with 8 voices (93%; Moonshine:
+79%) - "I'll bet 75" is heard as "I ll bet 75"; its short commands ("bet 50") are the hardest.
 
-**Speed.** From the end of speech to the action: 80-170 ms in the browser session (hearing and matching - the
-voice detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to
-listen 0.2-0.3 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
+**Speed.** From the end of speech to the action: 70-160 ms in the browser session (hearing and matching - the voice
+detector first waits 0.5 s of silence to decide speech has ended). From a local server, the page is ready to listen
+0.2-0.3 s after it starts loading - downloading, expecting the site's phrases, and a warm-up.
 
 **Headless Chrome** (`make browser-test`). A WAV file stands in for the microphone, through the full path:
 AudioWorklet, resampling, voice detection, worker, hearing, matching, action, and spoken reply. All 14 of the
