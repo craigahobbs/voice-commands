@@ -23,6 +23,13 @@ const model = {
 const on = (date) => new Date(`${date}T12:00`);
 
 
+test('the package\'s exports', async () => {
+    const exports = await import('voice-commands');
+    assert.deepEqual(Object.keys(exports).sort(), ['Responses', 'VoiceCommands', 'checkResponses', 'spokenHelp']);
+    assert.equal(exports.checkResponses, checkResponses);
+});
+
+
 test('the base responses, with values, capitalized', () => {
     const responses = new Responses(model, {'date': on('2026-06-01')});
     assert.deepEqual(responses.active(), []);

@@ -21,6 +21,9 @@
         "name": "Craig A. Hobbs",
         "url": "https://github.com/craigahobbs"
     },
+    "engines": {
+        "node": ">=22"
+    },
     "main": "./lib/index.js",
     "exports": {
         ".": "./lib/index.js",
