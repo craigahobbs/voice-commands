@@ -4,12 +4,12 @@
 [![GitHub](https://img.shields.io/github/license/craigahobbs/voice-commands)](https://github.com/craigahobbs/voice-commands/blob/main/LICENSE)
 [![Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/badge.svg)](https://craigahobbs.github.io/responsible-maintenance/)
 
-**Voice commands for web pages - speech recognition in the page, in plain JavaScript.**
+**Voice commands for web pages - speech recognition in the page, in pure JavaScript.**
 
 A web page you can talk to. It listens to the microphone for a site's fixed set of commands: it hears each utterance as
 text, with a small speech recognizer that favors the site's phrases, and acts on the command whose phrase patterns match
 the text. Commands can take numbers and names ("transfer 50 dollars to Mom"), a page can ask a question and hear the
-answer, and it can take dictation. Speech recognition runs in the page, in a worker, in plain JavaScript (no
+answer, and it can take dictation. Speech recognition runs in the page, in a worker, in pure JavaScript (no
 WebAssembly, no WebGPU, no server) - [PicoHear](https://github.com/craigahobbs/picohear), 2.8 MB of modules, about 1.7 MB
 served compressed. No audio leaves the computer.
 
@@ -17,7 +17,7 @@ served compressed. No audio leaves the computer.
 "show me my account balance" and it says "Please sign in first"; say "sign in" and it continues. Say "transfer 500
 dollars to Mom", or "what's the weather" - the weather is real, from [Open-Meteo](https://open-meteo.com/) (it asks for
 your location). It says what it does in a female voice, with [PicoVox](https://github.com/craigahobbs/picovox) (speech
-synthesis in the page, also plain JavaScript).
+synthesis in the page, also pure JavaScript).
 
 
 ## Installation

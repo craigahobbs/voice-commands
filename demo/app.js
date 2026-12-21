@@ -53,7 +53,7 @@ export function main(window, {Voice = VoiceCommands, speak = picovoxSpeak} = {})
             <h1>Welcome to Demo Bank</h1>
             <p>This is a demo site for voice commands - there are no real accounts or money. Turn on voice and try
                 <em>"show me my account balance"</em> or <em>"show my transactions"</em>.</p>
-            <p>Speech is recognized by a speech model running in this page, in plain JavaScript. No audio leaves your computer.</p>`,
+            <p>Speech is recognized by a speech model running in this page, in pure JavaScript. No audio leaves your computer.</p>`,
         'signin': () => `
             <h1>Sign in</h1>
             <p>Demo Bank has no real accounts - signing in just shows the demo pages.</p>
