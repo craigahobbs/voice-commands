@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of the audio utilities (lib/audio.js) - resampling, levels, and voice activity detection
 // usage: node --test test/testAudio.js
 import {VoiceDetector, audioLevel} from '../lib/audio.js';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Run the demo page in headless Chrome with a WAV file as the microphone, and print the page's voice log. With
 // --expect, it fails unless the utterances' results are the expected command IDs, in order ("-" for no action, and
 // ":name=value" for each slot value).

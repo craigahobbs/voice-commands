@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // The macOS English voices the tests speak with - the regular ones, not the novelty voices
 export const VOICES = [
     'Aman (English (India))', 'Daniel (English (UK))', 'Eddy (English (UK))', 'Eddy (English (US))', 'Flo (English (UK))',

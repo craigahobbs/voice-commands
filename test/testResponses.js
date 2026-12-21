@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of lib/responses.js, and of the demo's responses (demo/responses.json and the keys demo/app.js says)
 // usage: node --test test/testResponses.js
 import {Responses, checkResponses} from '../lib/responses.js';

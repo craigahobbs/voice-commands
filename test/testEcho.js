@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of barge-in's echo removal (lib/chooser.js) - taking the page's own words out of a transcript
 // usage: node --test test/testEcho.js
 import {CommandChooser, removeEcho} from '../lib/chooser.js';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of the microphone capture audio worklet (lib/capture.js), with a fake worklet scope
 // usage: node --test test/testCapture.js
 import assert from 'node:assert/strict';

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of the Demo Bank demo (demo/app.js) - in jsdom with the demo's page (demo/index.html), voice commands without a
 // microphone (lib/voice.js's VoiceCommands, its questions real), a fake speaker, and a fake weather service
 // usage: node --test test/testApp.js

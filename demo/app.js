@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Demo Bank - a fictional bank site with voice commands (no real accounts or money). It says what it does, with PicoVox
 // (speech synthesis in the page).
 //

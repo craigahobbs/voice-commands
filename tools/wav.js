@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Read a 16-bit PCM mono WAV file as float samples
 import {readFileSync} from 'node:fs';
 

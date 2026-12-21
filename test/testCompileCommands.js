@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of the command compiler (tools/compileCommands.js) - phrase patterns, the compiled commands' regular expressions
 // and expected phrases, its errors, and its command line - and of the validator's helpers (tools/voices.js, tools/wav.js)
 // usage: node --test test/testCompileCommands.js

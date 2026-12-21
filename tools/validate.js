@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Validate a site's match model (commands.json) against test cases: static checks, the text matcher on the case
 // phrases, then the case phrases spoken by macOS voices - heard by PicoHear (favoring the model's phrases), as the page
 // hears them, and matched.

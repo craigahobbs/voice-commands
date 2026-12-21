@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of the voice command worker (lib/worker.js) - its messages, with PicoHear (its model built in) and a fake audio
 // port
 // usage: node --test test/testWorker.js

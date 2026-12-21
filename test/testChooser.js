@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of matching (lib/chooser.js) - normalized text, and the slots' values
 // usage: node --test test/testChooser.js
 import {CommandChooser, isFiller, normalizeText} from '../lib/chooser.js';

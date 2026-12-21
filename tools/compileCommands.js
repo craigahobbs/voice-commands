@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Compile a site's command tree (JSON) into a JavaScript module - the site imports it, and gives it to VoiceCommands.
 //
 // usage: voice-commands-compile <commands.json> <out.js>

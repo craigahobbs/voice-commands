@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of listening (lib/listener.js) - each utterance heard whole and matched - and of how a transcript begins like a
 // command's phrase, and spoken help (lib/chooser.js)
 // usage: node --test test/testListener.js

@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Tests of voice commands for a web page (lib/voice.js), in a fake browser - its worker, microphone, and audio
 // usage: node --test test/testVoice.js
 import {VoiceCommands, moduleUrl} from '../lib/voice.js';

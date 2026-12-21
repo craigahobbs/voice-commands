@@ -1,3 +1,6 @@
+// Licensed under the MIT License
+// https://github.com/craigahobbs/voice-commands/blob/main/LICENSE
+
 // Barge-in with echo - her voice (PicoVox), heard through the microphone at several levels, under answers that start
 // while she speaks, through the page's listening pipeline (lib/listener.js) and its rule for acting (lib/voice.js)
 // usage: node tools/echo.js [--voices=quick|all|Name,...] [--raise=10] [--noise=-75] [--json=results.json]
